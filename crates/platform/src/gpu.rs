@@ -1,4 +1,3 @@
-
 use nvml_wrapper::{
     enum_wrappers::device::{Clock, TemperatureSensor},
     Nvml,
@@ -25,9 +24,7 @@ pub struct GpuMonitor {
 impl GpuMonitor {
     /// Initializes NVML once.
     pub fn new() -> Option<Self> {
-        Nvml::init()
-            .ok()
-            .map(|nvml| Self { nvml })
+        Nvml::init().ok().map(|nvml| Self { nvml })
     }
 
     /// Reads GPU telemetry without modifying GPU settings.
@@ -38,13 +35,9 @@ impl GpuMonitor {
         let memory = device.memory_info().ok();
 
         Some(Gpu {
-            name: device
-                .name()
-                .unwrap_or_else(|_| "NVIDIA GPU".to_string()),
+            name: device.name().unwrap_or_else(|_| "NVIDIA GPU".to_string()),
 
-            temperature: device
-                .temperature(TemperatureSensor::Gpu)
-                .ok(),
+            temperature: device.temperature(TemperatureSensor::Gpu).ok(),
 
             utilization: utilization.as_ref().map(|v| v.gpu),
 
@@ -54,18 +47,11 @@ impl GpuMonitor {
 
             memory_total: memory.as_ref().map(|v| v.total),
 
-            power_watts: device
-                .power_usage()
-                .ok()
-                .map(|mw| mw as f32 / 1000.0),
+            power_watts: device.power_usage().ok().map(|mw| mw as f32 / 1000.0),
 
-            core_clock_mhz: device
-                .clock_info(Clock::Graphics)
-                .ok(),
+            core_clock_mhz: device.clock_info(Clock::Graphics).ok(),
 
-            memory_clock_mhz: device
-                .clock_info(Clock::Memory)
-                .ok(),
+            memory_clock_mhz: device.clock_info(Clock::Memory).ok(),
 
             fan_percent: device.fan_speed(0).ok(),
         })

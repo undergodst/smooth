@@ -228,6 +228,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "smooth-islands"
+version = "0.6.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "windows",
+]
+
+[[package]]
 name = "smooth-motion"
 version = "0.6.0"
 

@@ -24,6 +24,8 @@ pub const SHOT_ROUND: f32 = 10.0;
 /// The room for the sound wave in the pill, and for the keys that come in its place.
 const WAVE: f32 = 56.0;
 const KEYS: f32 = 106.0;
+/// One square of a picture a plugin sends.
+const SQUARE: f32 = 2.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 
 /// Lays things out from left to right. Without a painter it only measures.
@@ -95,9 +97,7 @@ fn detail(st: &State, i: Island) -> String {
     match i {
         Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(s.mem_used as f32 / s.mem_total as f32), bytes(s.mem_used)),
         Island::Cpu => percent(s.cpu),
-        Island::Gpu => st.gpu.as_ref()
-            .and_then(|gpu| gpu.utilization)
-            .map_or(String::new(), |v| format!("{v}%")),
+        Island::Gpu => st.gpu.as_ref().and_then(|gpu| gpu.utilization).map_or(String::new(), |v| format!("{v}%")),
         Island::Disk => s.disks.first().map_or(String::new(), |d| match st.cfg.bar.disk {
             DiskShows::Free => format!("{}: {}", d.letter, tr("{} free").replace("{}", &bytes(d.free))),
             DiskShows::Activity => format!("{}: {}", d.letter, tr("{} active").replace("{}", &percent(d.busy))),
@@ -109,6 +109,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Plugin(id) => st.faces.get(&id).and_then(|f| Some(f.as_ref().ok()?.text.clone())).unwrap_or_default(),
         _ => String::new(),
     }
 }
@@ -147,7 +148,15 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
-        Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
+        Island::Plugin(id) => {
+            let act = match st.faces.get(&id) {
+                // Nothing to open: the click is for the plugin itself.
+                Some(Ok(f)) if f.rows.is_empty() => Act::Plugin(id, String::new()),
+                _ => Act::Toggle(What::Widget(i)),
+            };
+            Some((super::settings::island_name(st, i), act))
+        }
+        Island::ShowDesktop => Some((super::settings::island_name(st, i), Act::ShowDesktop)),
         Island::Status | Island::Apps | Island::Tray => None,
     }
 }
@@ -276,6 +285,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
+        Island::Plugin(id) if st.plugin(id).is_none() => return,
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
@@ -357,36 +367,24 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
             });
         }
-         Island::Gpu => {
+        Island::Gpu => {
             if let Some(gpu) = &st.gpu {
                 let v = gpu.utilization.unwrap_or(0) as f32 / 100.0;
 
                 f.icon(g::CPU, 15.0, c.dim);
                 f.gap(7.0);
-                f.sized(
-                    &format!("{}%", gpu.utilization.unwrap_or(0)),
-                    "100%",
-                    13.0,
-                    600,
-                    c.text,
-                );
+                f.sized(&format!("{}%", gpu.utilization.unwrap_or(0)), "100%", 13.0, 600, c.text);
                 f.gap(8.0);
 
                 f.add(52.0, |ui, r| {
                     let h = [v; 30];
-                    ui.p.chart(
-                        rect(r.x, 11.0, r.w, r.h - 22.0),
-                        &h,
-                        1.6,
-                        load_color(&c, v),
-                        true,
-                    );
+                    ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h, 1.6, load_color(&c, v), true);
                 });
             } else {
                 f.text("GPU", 13.0, 600, c.dim);
             }
-        }       
-		Island::Disk => {
+        }
+        Island::Disk => {
             let d = st.stats.disks.first().cloned().unwrap_or_default();
             match st.cfg.bar.disk {
                 DiskShows::Free => {
@@ -480,6 +478,30 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(5.0);
             return;
         }
+        Island::Plugin(id) => match st.faces.get(&id) {
+            Some(Ok(face)) if !(face.icon.is_empty() && face.text.is_empty() && face.sprite.rows.is_empty()) => {
+                let sprite = face.sprite.width() as f32 * SQUARE;
+                if sprite > 0.0 {
+                    f.add(sprite, |ui, r| {
+                        let top = (r.cy() - face.sprite.rows.len() as f32 * SQUARE / 2.0).round();
+                        for (x, y, n, colour) in face.sprite.runs() {
+                            ui.p.fill(rect(r.x + x as f32 * SQUARE, top + y as f32 * SQUARE, n as f32 * SQUARE, SQUARE), 0.0, colour);
+                        }
+                    });
+                }
+                match face.icon.chars().next().filter(|_| sprite == 0.0) {
+                    // Where the glyphs of Windows are.
+                    Some(glyph @ '\u{E000}'..='\u{F8FF}') => f.icon(glyph, 15.0, c.dim),
+                    Some(_) => f.add(20.0, |ui, r| ui.center(&face.icon, r, 14.0, 400, c.text)),
+                    None => {}
+                }
+                if !face.text.is_empty() {
+                    f.gap(if face.icon.is_empty() && sprite == 0.0 { 0.0 } else { 7.0 });
+                    f.text(&face.text, 13.0, 600, c.text);
+                }
+            }
+            _ => f.text(&super::settings::island_name(st, i), 12.5, 400, c.dim),
+        },
         _ => {}
     }
     f.gap(14.0);
