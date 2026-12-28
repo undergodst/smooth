@@ -3,6 +3,15 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.2
+
+This is a build of the unofficial fork with Clawd, and not an official version of Smooth.
+
+### Better
+
+- With the bar at the top and hidden, you can click the tabs of a browser at the very edge of the screen. The bar comes out when the pointer
+  rests there for half a second.
+
 ## 0.6.1
 
 This is a build of the unofficial fork with Clawd. It is Smooth 0.6.0 with the things below, and not the official 0.6.1.
