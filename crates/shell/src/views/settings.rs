@@ -186,7 +186,6 @@ pub fn island_name(st: &State, i: Island) -> String {
         Island::Apps => tr("Apps"),
         Island::Memory => tr("Memory"),
         Island::Cpu => tr("Processor"),
-        Island::Gpu => "GPU",
         Island::Disk => tr("Disks"),
         Island::Network => tr("Network"),
         Island::Ai => tr("AI limits"),

@@ -97,7 +97,6 @@ pub enum Island {
     Apps,
     Memory,
     Cpu,
-    Gpu,
     Disk,
     Network,
     Ai,
@@ -110,6 +109,7 @@ pub enum Island {
     #[serde(untagged)]
     Plugin(crate::plugins::Id),
 }
+
 impl Island {
     /// All but the plugins.
     pub const ALL: &'static [Island] = &[
@@ -118,7 +118,6 @@ impl Island {
         Island::Apps,
         Island::Memory,
         Island::Cpu,
-        Island::Gpu,
         Island::Disk,
         Island::Network,
         Island::Ai,
