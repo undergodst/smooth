@@ -84,7 +84,7 @@ fn said(c: &mut Command) -> Option<Vec<u8>> {
 fn distros() -> (Vec<String>, Vec<String>) {
     let list = |more: &[&str]| {
         let b = said(Command::new("wsl.exe").args(["--list", "--quiet"]).args(more)).unwrap_or_default();
-        let wide: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let wide: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
         String::from_utf16_lossy(&wide).lines().map(|l| l.trim().to_string()).filter(|l| wt::plain(l) && !l.starts_with("docker-desktop")).collect::<Vec<_>>()
     };
     let running = list(&["--running"]);
