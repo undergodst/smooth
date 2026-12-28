@@ -9,12 +9,13 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE};
 
-/// `program` with `args` in a login shell, in a new tab named `title`. Neither may contain what a shell or Terminal understands;
-/// see `plain`.
+/// `program` in a login shell, in a new tab named `title`. It finds that name in `CLAWD_TAB`, and so can say later where it is.
+/// Only for programs we wrote down ourselves, with nothing in them that is not `plain`.
 pub fn open(distro: &str, dir: &str, title: &str, program: &str) {
-    let title: String = title.chars().filter(|c| !matches!(c, ';' | '"' | '\\')).collect();
+    let title: String = title.chars().filter(|c| plain(&format!("x{c}"))).collect();
+    let program = format!("CLAWD_TAB='{title}' exec {program}");
     let _ = Command::new("wt.exe")
-        .args(["-w", "0", "new-tab", "--suppressApplicationTitle", "--title", &title, "wsl.exe", "-d", distro, "--cd", dir, "--", "bash", "-lic", program])
+        .args(["-w", "0", "new-tab", "--suppressApplicationTitle", "--title", &title, "wsl.exe", "-d", distro, "--cd", dir, "--", "bash", "-lic", &program])
         // It has to stay when Smooth ends.
         .creation_flags(CREATE_BREAKAWAY_FROM_JOB.0 | CREATE_NO_WINDOW.0)
         .spawn();

@@ -24,6 +24,8 @@ struct Session {
     cwd: String,
     distro: String,
     pid: u32,
+    /// The name of its tab, if it was opened from here.
+    tab: String,
     message: String,
     /// What it is doing right now.
     doing: String,
@@ -277,9 +279,9 @@ fn enter(s: &Session) {
         return;
     }
     if s.state != "closed" && wt::alive(&s.distro, s.pid) {
-        wt::go(&s.name);
+        wt::go(if s.tab.is_empty() { &s.name } else { &s.tab });
     } else {
-        wt::open(&s.distro, &s.cwd, s.title(), &format!("exec {} --resume {}", program(&s.account), s.id));
+        wt::open(&s.distro, &s.cwd, s.title(), &format!("{} --resume {}", program(&s.account), s.id));
     }
 }
 
@@ -327,7 +329,10 @@ fn main() {
                 }
                 _ if w == "new" => {
                     let distro = all.iter().map(|s| s.distro.as_str()).find(|d| wt::plain(d)).unwrap_or("Ubuntu-26.04");
-                    wt::open(distro, "~", if chosen == "claude-2" { "Claude 2" } else { "Claude" }, &format!("exec {}", program(&chosen)));
+                    let t = unsafe { GetLocalTime() };
+                    // The time tells one from another.
+                    let title = format!("{} {:02}.{:02}.{:02}", if chosen == "claude-2" { "Claude 2" } else { "Claude" }, t.wHour, t.wMinute, t.wSecond);
+                    wt::open(distro, "~", &title, program(&chosen));
                 }
                 _ => {}
             },
