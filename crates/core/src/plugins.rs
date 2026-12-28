@@ -8,6 +8,7 @@ static NAMES: Mutex<Vec<&'static str>> = Mutex::new(vec![]);
 /// What it is in the settings: `plugin:name`.
 const PREFIX: &str = "plugin:";
 const ROWS: usize = 50;
+const TABS: usize = 4;
 /// Of a chart. A panel is not wide enough to tell more of them apart.
 const POINTS: usize = 120;
 
@@ -88,6 +89,27 @@ pub struct Face {
     pub text: String,
     #[serde(rename = "panel")]
     pub rows: Vec<Row>,
+    /// Above the rows, and always in sight.
+    pub head: Head,
+    pub tabs: Vec<Tab>,
+    /// Below the rows.
+    pub button: Tab,
+}
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Head {
+    pub sprite: Sprite,
+    pub title: String,
+    pub sub: String,
+}
+/// Something to choose or to press.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Tab {
+    pub text: String,
+    /// What the plugin is told when it is clicked.
+    pub id: String,
+    pub on: bool,
 }
 /// A picture made of squares, one letter for each; what has no colour is empty.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -123,6 +145,10 @@ impl Sprite {
 pub struct Row {
     pub title: String,
     pub sub: String,
+    /// Only a line of small text above other rows.
+    pub caption: bool,
+    /// `#rrggbb`, a dot in front of the title.
+    pub mark: String,
     /// From 0 to 1, the oldest first. One number is a bar, more of them are a line.
     pub chart: Vec<f32>,
     /// Opened by a click.
@@ -136,8 +162,14 @@ pub fn face(line: &str) -> Option<Face> {
     let mut f: Face = serde_json::from_str(line.trim_start_matches('\u{feff}')).ok()?;
     clean(&mut f.icon, 12);
     clean(&mut f.text, 40);
-    f.sprite.rows.truncate(Sprite::HEIGHT);
-    f.sprite.rows.iter_mut().for_each(|r| clean(r, Sprite::WIDTH));
+    for s in [&mut f.sprite, &mut f.head.sprite] {
+        s.rows.truncate(Sprite::HEIGHT);
+        s.rows.iter_mut().for_each(|r| clean(r, Sprite::WIDTH));
+    }
+    clean(&mut f.head.title, 60);
+    clean(&mut f.head.sub, 80);
+    f.tabs.truncate(TABS);
+    f.tabs.iter_mut().chain([&mut f.button]).for_each(|t| clean(&mut t.text, 40));
     f.rows.truncate(ROWS);
     for r in &mut f.rows {
         clean(&mut r.title, 160);
@@ -214,6 +246,12 @@ mod tests {
         assert_eq!(f.sprite.runs().iter().map(|r| (r.0, r.1, r.2)).collect::<Vec<_>>(), [(0, 0, 2), (2, 0, 1), (4, 0, 1), (1, 1, 1)]);
         let big = face(&serde_json::json!({ "sprite": { "rows": vec!["x".repeat(500); 500] } }).to_string()).unwrap().sprite;
         assert_eq!((big.width(), big.rows.len(), big.runs().len()), (Sprite::WIDTH, Sprite::HEIGHT, 0));
+    }
+    #[test]
+    fn a_head_and_tabs_are_cut_to_size() {
+        let tab = serde_json::json!({ "text": "x".repeat(90), "id": "a", "on": true });
+        let f = face(&serde_json::json!({ "head": { "title": "y".repeat(90) }, "tabs": vec![tab.clone(); 9], "button": tab }).to_string()).unwrap();
+        assert_eq!((f.head.title.len(), f.tabs.len(), f.tabs[0].text.len(), f.button.text.len(), f.tabs[0].on), (60, TABS, 40, 40, true));
     }
     #[test]
     fn a_click_is_one_line() {

@@ -16,6 +16,11 @@ const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
 /// One row of a plugin, without its chart.
 const ROW: f32 = 48.0;
+const CAPTION: f32 = 28.0;
+/// What a plugin can have around its rows.
+const FACE: f32 = 70.0;
+const TABS: f32 = 46.0;
+const FOOT: f32 = 44.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -39,7 +44,8 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Plugin(id) => {
                 let rows = st.faces.get(id).and_then(|f| f.as_ref().ok()).map_or(ROW * 2.0, |f| rows_height(f).max(ROW));
-                (360.0, (PAD * 2.0 + 30.0 + rows).min(max).min(520.0))
+                let more = st.faces.get(id).and_then(|f| f.as_ref().ok()).map_or(30.0, around);
+                (380.0, (PAD * 2.0 + more + rows).min(max).min(600.0))
             }
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
@@ -149,7 +155,34 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.out.body = Some((a, st.wallpapers.len().div_ceil(3) as f32 * 88.0));
         }
         Island::Plugin(id) => {
-            title(ui, &mut a, &super::settings::island_name(st, i), "");
+            match st.faces.get(&id) {
+                Some(Ok(f)) if !f.head.title.is_empty() => {
+                    let mut r = a.cut_top(FACE - 10.0);
+                    a.cut_top(10.0);
+                    let s = &f.head.sprite;
+                    if s.width() > 0 {
+                        // Whole pixels, or the squares would blur.
+                        let q = (r.h / s.rows.len() as f32).floor().clamp(1.0, 5.0);
+                        super::bar::squares(ui, s, r.x, r.y + ((r.h - s.rows.len() as f32 * q) / 2.0).round(), q);
+                        r.cut_left(s.width() as f32 * q + 16.0);
+                    }
+                    ui.text(&f.head.title, rect(r.x, r.cy() - 21.0, r.w, 24.0), 16.0, 600, c.text);
+                    ui.text(&f.head.sub, rect(r.x, r.cy() + 3.0, r.w, 18.0), 12.5, 400, c.dim);
+                }
+                _ => title(ui, &mut a, &super::settings::island_name(st, i), ""),
+            }
+            if let Some(Ok(f)) = st.faces.get(&id) {
+                if !f.tabs.is_empty() {
+                    let r = a.cut_top(TABS - 10.0);
+                    a.cut_top(10.0);
+                    ui.segments(r, &f.tabs.iter().map(|t| (t.text.clone(), t.on, Act::Plugin(id, t.id.clone()))).collect::<Vec<_>>());
+                }
+                if !f.button.text.is_empty() {
+                    let r = a.cut_bottom(FOOT - 10.0);
+                    a.cut_bottom(10.0);
+                    ui.button(r, None, &f.button.text, Kind::Normal, Act::Plugin(id, f.button.id.clone()));
+                }
+            }
             match st.faces.get(&id) {
                 Some(Ok(f)) if f.rows.is_empty() => ui.text(&f.text, a, 13.0, 400, c.dim),
                 Some(Ok(f)) => ui.out.body = Some((a, rows_height(f))),
@@ -544,7 +577,20 @@ fn chart_height(r: &Row) -> f32 {
     }
 }
 fn rows_height(f: &Face) -> f32 {
-    f.rows.iter().map(|r| ROW + chart_height(r)).sum()
+    f.rows.iter().map(row_height).sum()
+}
+fn row_height(r: &Row) -> f32 {
+    if r.caption {
+        CAPTION
+    } else {
+        ROW + chart_height(r)
+    }
+}
+/// The height of what is above and below the rows.
+fn around(f: &Face) -> f32 {
+    let part = |there: bool, h: f32| if there { h } else { 0.0 };
+    let head = if f.head.title.is_empty() { 30.0 } else { FACE };
+    head + part(!f.tabs.is_empty(), TABS) + part(!f.button.text.is_empty(), FOOT)
 }
 
 pub fn body(ui: &mut Ui, w: &What) {
@@ -561,7 +607,11 @@ pub fn body(ui: &mut Ui, w: &What) {
     if let What::Widget(Island::Plugin(id)) = w {
         let Some(Ok(f)) = st.faces.get(id) else { return };
         for row in &f.rows {
-            let r = a.cut_top(ROW + chart_height(row));
+            let r = a.cut_top(row_height(row));
+            if row.caption {
+                ui.text(&row.title, rect(r.x + 8.0, r.y + 6.0, r.w - 16.0, 18.0), 12.0, 600, ui.c.dim);
+                continue;
+            }
             let act = match (row.url.is_empty(), row.id.is_empty()) {
                 (false, _) => Act::Url(row.url.clone()),
                 (true, false) => Act::Plugin(*id, row.id.clone()),
@@ -580,6 +630,10 @@ pub fn body(ui: &mut Ui, w: &What) {
                 }
             } else {
                 ui.p.chart(chart.inset(0.0, 4.0), &row.chart, 2.0, ui.c.accent, true);
+            }
+            if let Some(colour) = smooth_core::color::Color::parse(&row.mark) {
+                let dot = q.cut_left(16.0);
+                ui.p.circle(dot.x + 4.0, dot.y + 10.0, 4.0, colour);
             }
             if row.sub.is_empty() {
                 ui.text(&row.title, q, 13.0, 400, ui.c.text);

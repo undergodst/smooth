@@ -465,9 +465,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 if sprite > 0.0 {
                     f.add(sprite, |ui, r| {
                         let top = (r.cy() - face.sprite.rows.len() as f32 * SQUARE / 2.0).round();
-                        for (x, y, n, colour) in face.sprite.runs() {
-                            ui.p.fill(rect(r.x + x as f32 * SQUARE, top + y as f32 * SQUARE, n as f32 * SQUARE, SQUARE), 0.0, colour);
-                        }
+                        squares(ui, &face.sprite, r.x, top, SQUARE);
                     });
                 }
                 match face.icon.chars().next().filter(|_| sprite == 0.0) {
@@ -593,6 +591,13 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     let p = st.stash.get(st.shot?.id)?.picture?;
     let w = (SHOT_H * p.w as f32 / p.h.max(1) as f32).clamp(SHOT_H, 64.0).round();
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
+}
+
+/// A picture from a plugin, `q` for the side of a square.
+pub fn squares(ui: &Ui, s: &smooth_core::plugins::Sprite, x: f32, y: f32, q: f32) {
+    for (col, row, n, colour) in s.runs() {
+        ui.p.fill(rect(x + col as f32 * q, y + row as f32 * q, n as f32 * q, q), 0.0, colour);
+    }
 }
 
 fn pill(f: &mut Flow, st: &State, ctx: Ctx) {

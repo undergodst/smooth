@@ -221,6 +221,9 @@ while ($true) {
 | `icon` | an emoji, or a glyph of Segoe Fluent Icons |
 | `sprite` | a picture instead of the icon, up to 24 × 14 squares: `{"rows": ["a.a", ".a."], "colors": {"a": "#d97757"}}` |
 | `text` | what the island says, up to 40 characters |
+| `head` | on top of the panel: `{"title": "…", "sub": "…", "sprite": {…}}` |
+| `tabs` | up to four to choose from: `[{"text": "main", "id": "t1", "on": true}]`; a click sends the `id` |
+| `button` | below the rows: `{"text": "Build again", "id": "b"}` |
 | `panel` | rows of the panel a click opens, up to 50: `[{"title": "main", "sub": "Failed", "url": "https://…"}]` |
 
 Every line replaces the one before, and lines that are not such JSON are skipped. A row with a `url` opens that page; only `http://` and
