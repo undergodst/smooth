@@ -562,3 +562,4 @@ Skip API keys and secrets = Пропускать API-ключи и секрет�
 Leaves tokens, private keys and secret values out of what you copy = Не сохраняет токены, приватные ключи и секреты в буфере обмена
 What Claude Code is doing, and its limits = Чем занят Claude Code и сколько осталось лимитов
 Switches the VPN of Happ on and off = Включает и выключает VPN в Happ
+At the top it comes out when the pointer rests at the edge for half a second. Clicks there go to the window. = Сверху панель выезжает, если задержать указатель у края на полсекунды. Клики там достаются окну

@@ -15,6 +15,7 @@ use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, 
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
+use smooth_core::rest::{Rest, Step};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
@@ -31,6 +32,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant, SystemTime};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Things that happen at a time.
@@ -39,6 +41,8 @@ pub enum Tick {
     Minute,
     Second,
     Stats,
+    /// Is the pointer still at the top edge?
+    Rest,
     /// Two fingers have stopped swiping.
     Swipe,
     /// Something the pill shows has run out.
@@ -207,6 +211,8 @@ pub struct App {
     reached: Vec<isize>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
+    /// The screen at whose top edge the pointer rests.
+    pub rest: Option<(isize, Rest)>,
     pub game: bool,
     visible: bool,
     /// The player whose sound moves the bars.
@@ -328,6 +334,7 @@ impl App {
             covered: vec![],
             reached: vec![],
             revealed: None,
+            rest: None,
             game: false,
             visible: true,
             listening: None,
@@ -647,6 +654,7 @@ impl App {
                     self.close(false);
                 }
             }
+            Tick::Rest => self.resting(),
             Tick::Swipe => self.swiped(false),
             Tick::Reveal => {
                 // A window may have come into the corner by now.
@@ -1626,6 +1634,32 @@ impl App {
     }
     pub fn at_edge(&self, s: &Overlay) -> bool {
         self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0)) && !s.spares(self.pointer().0)
+    }
+    /// Was a button of the mouse used since this was last asked, in any program?
+    pub fn clicked(&self) -> bool {
+        // All of them are asked, so that none is left over for the next time.
+        [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].map(util::pressed).contains(&true)
+    }
+    /// The bar at the top comes out for a pointer that rests at the edge, and not for one that is after something below it.
+    fn resting(&mut self) {
+        let Some((id, mut rest)) = self.rest else { return };
+        let clicked = self.clicked();
+        let s = self.screens.iter().find(|s| s.m.id == id && s.side != Side::Here && !self.covered.contains(&id));
+        let at = s.filter(|s| self.at_edge(s)).map(|_| self.pointer().0);
+        let touches = s.is_some_and(|s| self.depth(s).is_some_and(|d| d <= s.strip()));
+        let step = rest.step(Instant::now(), at, touches, clicked);
+        if let Step::Wait(ms) = step {
+            self.rest = Some((id, rest));
+            return self.after(Tick::Rest, ms);
+        }
+        self.rest = None;
+        if step == Step::Reveal {
+            self.revealed = Some(id);
+            self.look_around();
+        }
+        if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == id) {
+            s.give_way(&self.st, false);
+        }
     }
     fn near(&self, s: &Overlay) -> bool {
         self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)

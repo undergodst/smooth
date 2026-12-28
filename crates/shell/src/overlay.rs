@@ -182,6 +182,8 @@ pub struct Overlay {
     unseen: bool,
     /// Something is full screen here, and the edge belongs to it.
     kept_off: bool,
+    /// The pointer is at the edge, but what it wants there is not known yet. Until then clicks go to the window.
+    pub yielded: bool,
     /// Pixels at the right end of that edge which are left to the buttons of a window.
     spared: i32,
     hide_at: Option<Instant>,
@@ -245,6 +247,7 @@ impl Overlay {
             alone: false,
             unseen: false,
             kept_off: false,
+            yielded: false,
             spared: 0,
             hide_at: None,
         };
@@ -599,7 +602,7 @@ impl Overlay {
     }
 
     /// How thick the part of a hidden bar is that waits for the pointer.
-    fn strip(&self) -> i32 {
+    pub fn strip(&self) -> i32 {
         (2.0 * self.scale).round().max(2.0) as i32
     }
 
@@ -607,7 +610,7 @@ impl Overlay {
     fn mask(&mut self, st: &State) {
         let k = self.scale;
         let mut v: Vec<_> = vec![];
-        if self.side != Side::Here && !self.kept_off {
+        if self.side != Side::Here && !self.kept_off && !self.yielded {
             // A thread at the edge brings the bar back.
             let strip = self.strip();
             let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
@@ -798,6 +801,11 @@ impl Overlay {
     /// Leave the edge to what is full screen: neither the pointer nor clicks end up with us there.
     pub fn keep_off(&mut self, st: &State, on: bool) {
         if std::mem::replace(&mut self.kept_off, on) != on {
+            self.mask(st);
+        }
+    }
+    pub fn give_way(&mut self, st: &State, on: bool) {
+        if std::mem::replace(&mut self.yielded, on) != on {
             self.mask(st);
         }
     }

@@ -268,6 +268,9 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
+            if cfg.bar.edge == Edge::Top && cfg.bar.hide != Hide::Never {
+                l.note(tr("At the top it comes out when the pointer rests at the edge for half a second. Clicks there go to the window."));
+            }
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));

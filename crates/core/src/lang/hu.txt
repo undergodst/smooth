@@ -563,3 +563,4 @@ Skip API keys and secrets = API-kulcsok és titkok kihagyása
 Leaves tokens, private keys and secret values out of what you copy = Kihagyja a tokeneket, privát kulcsokat és titkos értékeket a vágólapról
 What Claude Code is doing, and its limits = Mit csinál a Claude Code, és a korlátai
 Switches the VPN of Happ on and off = Be- és kikapcsolja a Happ VPN-t
+At the top it comes out when the pointer rests at the edge for half a second. Clicks there go to the window. = Felül akkor jelenik meg, ha a mutató fél másodpercig a szélen pihen. Az ottani kattintások az ablakhoz jutnak

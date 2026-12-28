@@ -566,3 +566,4 @@ Skip API keys and secrets = Bỏ qua khóa API và bí mật
 Leaves tokens, private keys and secret values out of what you copy = Bỏ qua token, khóa riêng tư và giá trị bí mật khỏi lịch sử bộ nhớ tạm
 What Claude Code is doing, and its limits = Claude Code đang làm gì và giới hạn của nó
 Switches the VPN of Happ on and off = Bật và tắt VPN của Happ
+At the top it comes out when the pointer rests at the edge for half a second. Clicks there go to the window. = Ở trên cùng, thanh hiện ra khi con trỏ dừng ở mép nửa giây. Các cú nhấp ở đó thuộc về cửa sổ

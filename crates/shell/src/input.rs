@@ -8,10 +8,11 @@ use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
-use smooth_core::config::{Bar, Island};
+use smooth_core::config::{Bar, Edge, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item};
+use smooth_core::rest::Rest;
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, keys, taskbar, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
@@ -97,6 +98,17 @@ impl App {
         }
         // While the bar is away, a panel in the middle of the screen hears the pointer too.
         if !self.at_edge(&self.screens[n]) {
+            return;
+        }
+        if self.st.cfg.bar.edge == Edge::Top {
+            // The tabs of a browser and the menus of programs are there too.
+            if self.rest.is_none() {
+                let s = &mut self.screens[n];
+                s.give_way(&self.st, true);
+                self.clicked();
+                self.rest = Some((self.screens[n].m.id, Rest::new(Instant::now(), self.pointer().0)));
+                self.after(Tick::Rest, 50);
+            }
             return;
         }
         let x = self.screens[n].point(self.last.0 - self.screens[n].m.x, 0).0;

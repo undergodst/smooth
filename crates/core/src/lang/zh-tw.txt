@@ -565,3 +565,4 @@ Skip API keys and secrets = 略過 API 金鑰與機密
 Leaves tokens, private keys and secret values out of what you copy = 不將權杖、私鑰與機密值存入剪貼簿記錄
 What Claude Code is doing, and its limits = Claude Code 正在做什麼及其限額
 Switches the VPN of Happ on and off = 開啟或關閉 Happ 的 VPN
+At the top it comes out when the pointer rests at the edge for half a second. Clicks there go to the window. = 在頂端時，指標在邊緣停留半秒後顯示。那裡的點擊會傳給視窗

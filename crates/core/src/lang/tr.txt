@@ -565,3 +565,4 @@ Skip API keys and secrets = API anahtarlarını ve gizli bilgileri atla
 Leaves tokens, private keys and secret values out of what you copy = Belirteçleri, özel anahtarları ve gizli değerleri pano geçmişine kaydetmez
 What Claude Code is doing, and its limits = Claude Code ne yapıyor ve sınırları
 Switches the VPN of Happ on and off = Happ VPN'ini açar ve kapatır
+At the top it comes out when the pointer rests at the edge for half a second. Clicks there go to the window. = Üstte, işaretçi kenarda yarım saniye durunca çıkar. Oradaki tıklamalar pencereye gider

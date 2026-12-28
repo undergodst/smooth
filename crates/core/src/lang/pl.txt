@@ -562,3 +562,4 @@ Skip API keys and secrets = Pomijaj klucze API i sekrety
 Leaves tokens, private keys and secret values out of what you copy = Pomija tokeny, klucze prywatne i tajne wartości z historii schowka
 What Claude Code is doing, and its limits = Co robi Claude Code i jego limity
 Switches the VPN of Happ on and off = Włącza i wyłącza VPN w Happ
+At the top it comes out when the pointer rests at the edge for half a second. Clicks there go to the window. = U góry pojawia się, gdy wskaźnik spocznie na krawędzi przez pół sekundy. Kliknięcia trafiają tam do okna

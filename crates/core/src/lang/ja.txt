@@ -565,3 +565,4 @@ Skip API keys and secrets = APIキーとシークレットをスキップ
 Leaves tokens, private keys and secret values out of what you copy = トークン、秘密鍵、シークレット値をクリップボード履歴から除外します
 What Claude Code is doing, and its limits = Claude Code の作業内容と利用制限
 Switches the VPN of Happ on and off = Happ の VPN をオン・オフします
+At the top it comes out when the pointer rests at the edge for half a second. Clicks there go to the window. = 上端では、ポインターを端に0.5秒置くと表示されます。そこでのクリックはウィンドウに届きます
