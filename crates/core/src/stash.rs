@@ -175,12 +175,11 @@ pub fn looks_secret(text: &str) -> bool {
 fn assigns_secret(line: &str) -> bool {
     let line = line.trim().trim_start_matches("- ");
     let line = line.strip_prefix("export ").unwrap_or(line);
-    let Some((k, v)) = line.split_once('=').or_else(|| line.split_once(':')) else { return false };
+    let Some((k, v)) = line.split_once(['=', ':']) else { return false };
     let quotes = ['"', '\'', '`'];
     let key = k.trim().trim_matches(quotes).to_ascii_uppercase();
     let val = v.trim().trim_end_matches(',').trim_matches(quotes);
-    const PARTS: [&str; 11] =
-        ["SECRET", "API_KEY", "APIKEY", "ACCESS_TOKEN", "AUTH_TOKEN", "PRIVATE_KEY", "PASSWORD", "PASSWD", "CLIENT_SECRET", "REFRESH_TOKEN", "CLIENT-KEY-DATA"];
+    const PARTS: [&str; 11] = ["SECRET", "API_KEY", "APIKEY", "ACCESS_TOKEN", "AUTH_TOKEN", "PRIVATE_KEY", "PASSWORD", "PASSWD", "CLIENT_SECRET", "REFRESH_TOKEN", "CLIENT-KEY-DATA"];
     !key.is_empty()
         && key.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
         && (key == "TOKEN" || PARTS.iter().any(|p| key.contains(p)))
