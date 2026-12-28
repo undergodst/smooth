@@ -8,7 +8,8 @@ static NAMES: Mutex<Vec<&'static str>> = Mutex::new(vec![]);
 /// What it is in the settings: `plugin:name`.
 const PREFIX: &str = "plugin:";
 const ROWS: usize = 50;
-const TABS: usize = 4;
+const TABS: usize = 5;
+const TEXT: usize = 2000;
 /// Of a chart. A panel is not wide enough to tell more of them apart.
 const POINTS: usize = 120;
 
@@ -147,6 +148,10 @@ pub struct Row {
     pub sub: String,
     /// Only a line of small text above other rows.
     pub caption: bool,
+    /// Under the title, in as many lines as it takes. It keeps its own lines.
+    pub text: String,
+    /// Below all that.
+    pub buttons: Vec<Tab>,
     /// `#rrggbb`, a dot in front of the title.
     pub mark: String,
     /// From 0 to 1, the oldest first. One number is a bar, more of them are a line.
@@ -174,6 +179,9 @@ pub fn face(line: &str) -> Option<Face> {
     for r in &mut f.rows {
         clean(&mut r.title, 160);
         clean(&mut r.sub, 160);
+        r.text = r.text.chars().take(TEXT).map(|c| if c.is_control() && c != '\n' { ' ' } else { c }).collect();
+        r.buttons.truncate(TABS);
+        r.buttons.iter_mut().for_each(|b| clean(&mut b.text, 80));
         r.chart.drain(..r.chart.len().saturating_sub(POINTS));
         r.chart.iter_mut().for_each(|v| *v = v.clamp(0.0, 1.0));
         // Titles and addresses often come from the web, and Windows would start a program as readily as a page.
@@ -251,6 +259,12 @@ mod tests {
     fn a_head_and_tabs_are_cut_to_size() {
         let tab = serde_json::json!({ "text": "x".repeat(90), "id": "a", "on": true });
         let f = face(&serde_json::json!({ "head": { "title": "y".repeat(90) }, "tabs": vec![tab.clone(); 9], "button": tab }).to_string()).unwrap();
+        let long = face(
+            &serde_json::json!({ "panel": [{ "text": "a\n\tb".to_string() + &"z".repeat(9000), "buttons": f.tabs.iter().map(|t| serde_json::json!({ "text": t.text })).collect::<Vec<_>>() }] })
+                .to_string(),
+        )
+        .unwrap();
+        assert_eq!((long.rows[0].text.chars().count(), &long.rows[0].text[..4], long.rows[0].buttons.len()), (TEXT, "a\n b", TABS));
         assert_eq!((f.head.title.len(), f.tabs.len(), f.tabs[0].text.len(), f.button.text.len(), f.tabs[0].on), (60, TABS, 40, 40, true));
     }
     #[test]

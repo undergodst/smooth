@@ -1,4 +1,5 @@
 //! What our islands have in common: they print a line for Smooth when something has changed.
+pub mod art;
 pub mod wt;
 use serde_json::{json, Value};
 use std::io::Write;

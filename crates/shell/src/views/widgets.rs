@@ -17,6 +17,7 @@ const TRANSPORT: f32 = 44.0;
 /// One row of a plugin, without its chart.
 const ROW: f32 = 48.0;
 const CAPTION: f32 = 28.0;
+const BUTTON: f32 = 40.0;
 /// What a plugin can have around its rows.
 const FACE: f32 = 70.0;
 const TABS: f32 = 46.0;
@@ -43,7 +44,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Plugin(id) => {
-                let rows = st.faces.get(id).and_then(|f| f.as_ref().ok()).map_or(ROW * 2.0, |f| rows_height(f).max(ROW));
+                let rows = st.faces.get(id).and_then(|f| f.as_ref().ok()).map_or(ROW * 2.0, |f| rows_height(f, guess).max(ROW));
                 let more = st.faces.get(id).and_then(|f| f.as_ref().ok()).map_or(30.0, around);
                 (380.0, (PAD * 2.0 + more + rows).min(max).min(600.0))
             }
@@ -185,7 +186,10 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
             match st.faces.get(&id) {
                 Some(Ok(f)) if f.rows.is_empty() => ui.text(&f.text, a, 13.0, 400, c.dim),
-                Some(Ok(f)) => ui.out.body = Some((a, rows_height(f))),
+                Some(Ok(f)) => {
+                    let h = rows_height(f, |r| text_height(ui, r, a.w));
+                    ui.out.body = Some((a, h));
+                }
                 Some(Err(why)) => {
                     let foot = a.cut_bottom(34.0);
                     a.cut_bottom(8.0);
@@ -576,14 +580,33 @@ fn chart_height(r: &Row) -> f32 {
         _ => 48.0,
     }
 }
-fn rows_height(f: &Face) -> f32 {
-    f.rows.iter().map(row_height).sum()
+/// How high `text` gets, before there is anything to measure it with: enough for the size of the panel, whose rows can be scrolled.
+fn guess(r: &Row) -> f32 {
+    r.text.lines().map(|l| (l.chars().count() as f32 / 44.0).ceil().max(1.0) * 17.0).sum()
 }
-fn row_height(r: &Row) -> f32 {
+fn rows_height(f: &Face, text: impl Fn(&Row) -> f32) -> f32 {
+    f.rows.iter().map(|r| row_height(r, text(r))).sum()
+}
+fn row_height(r: &Row, text: f32) -> f32 {
     if r.caption {
-        CAPTION
+        return CAPTION;
+    }
+    ROW + chart_height(r) + if text > 0.0 { text + 8.0 } else { 0.0 } + button_lines(r) as f32 * BUTTON
+}
+/// Short ones stand side by side.
+fn button_lines(r: &Row) -> usize {
+    let side = r.buttons.len() <= 3 && r.buttons.iter().all(|b| b.text.chars().count() <= 12);
+    if side {
+        r.buttons.len().min(1)
     } else {
-        ROW + chart_height(r)
+        r.buttons.len()
+    }
+}
+fn text_height(ui: &Ui, r: &Row, w: f32) -> f32 {
+    if r.text.is_empty() {
+        0.0
+    } else {
+        ui.p.height(&r.text, 12.5, 400, w - 16.0)
     }
 }
 /// The height of what is above and below the rows.
@@ -607,10 +630,26 @@ pub fn body(ui: &mut Ui, w: &What) {
     if let What::Widget(Island::Plugin(id)) = w {
         let Some(Ok(f)) = st.faces.get(id) else { return };
         for row in &f.rows {
-            let r = a.cut_top(row_height(row));
+            let text = text_height(ui, row, a.w);
+            let mut r = a.cut_top(row_height(row, text));
             if row.caption {
                 ui.text(&row.title, rect(r.x + 8.0, r.y + 6.0, r.w - 16.0, 18.0), 12.0, 600, ui.c.dim);
                 continue;
+            }
+            let lines = button_lines(row);
+            if lines > 0 {
+                let mut all = r.cut_bottom(lines as f32 * BUTTON);
+                let cells = if lines == 1 { all.inset(8.0, 0.0).columns(row.buttons.len(), 8.0) } else { vec![] };
+                for (i, b) in row.buttons.iter().enumerate() {
+                    let c = cells.get(i).copied().unwrap_or_else(|| all.cut_top(BUTTON).inset(8.0, 0.0));
+                    let kind = if b.on { Kind::Primary } else { Kind::Normal };
+                    ui.button(rect(c.x, c.y, c.w, BUTTON - 8.0), None, &b.text, kind, Act::Plugin(*id, b.id.clone())).detail = row.title.clone();
+                }
+            }
+            if text > 0.0 {
+                let q = r.cut_bottom(text + 8.0);
+                // What is to be answered stands out; the rest is a remark.
+                ui.para(&row.text, rect(q.x + 8.0, q.y, q.w - 16.0, text), 12.5, if row.buttons.is_empty() { ui.c.warn } else { ui.c.text });
             }
             let act = match (row.url.is_empty(), row.id.is_empty()) {
                 (false, _) => Act::Url(row.url.clone()),

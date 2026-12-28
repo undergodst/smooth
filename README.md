@@ -221,6 +221,7 @@ while ($true) {
 | `icon` | an emoji, or a glyph of Segoe Fluent Icons |
 | `sprite` | a picture instead of the icon, up to 24 × 14 squares: `{"rows": ["a.a", ".a."], "colors": {"a": "#d97757"}}` |
 | `text` | what the island says, up to 40 characters |
+| `text`, `buttons` of a row | longer text in as many lines as it takes, and up to five buttons below it, like `button`; `on` makes one stand out |
 | `head` | on top of the panel: `{"title": "…", "sub": "…", "sprite": {…}}` |
 | `tabs` | up to four to choose from: `[{"text": "main", "id": "t1", "on": true}]`; a click sends the `id` |
 | `button` | below the rows: `{"text": "Build again", "id": "b"}` |
