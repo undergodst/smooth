@@ -3,6 +3,34 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.1
+
+This is a build of the unofficial fork with Clawd. It is Smooth 0.6.0 with the things below, and not the official 0.6.1.
+
+### New
+
+- Clawd, an island for Claude Code. He shows what your sessions are doing, and the limits of five hours and of the week. Turn him on under
+  Settings → Bar → Plugins.
+- His panel lists your tasks. A click goes to the tab of a task or opens a closed one again, and permissions and questions can be answered there.
+- Tasks you are done with can be swiped away, closed or cleared.
+- The gear in the panel connects Claude Code in Windows and in any distribution of WSL, with several accounts, or shows the limits of
+  Claude Desktop.
+- A switch for the VPN of Happ, in the same list.
+- Buttons for music in the pill, a close button on each window in Alt+Tab, and the keyboard layout next to the clock.
+- Programs of your own can put islands on the bar.
+
+### Better
+
+- The bar keeps still when the track changes.
+- Changes made to config.toml by hand count as soon as the file is saved.
+- API keys and other secrets are kept out of the clipboard list.
+- Screenshots can wait in the pill while the clipboard list is off.
+
+### Fixed
+
+- Icons in the background that were missing after the start of Smooth come back.
+- The hidden bar at the top no longer blocks the close button of a maximized window.
+
 ## 0.6.0
 
 ### New

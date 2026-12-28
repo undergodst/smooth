@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
 <h1 align="center">Smooth</h1>
 <p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>
-<p align="center"><a href="https://github.com/fursonek/smooth">The original</a> · <a href="https://discord.gg/ypYdthMUR6">Discord</a> · <a href="CHANGELOG.md">What is new</a></p>
+<p align="center"><a href="https://github.com/undergodst/smooth/releases/latest">Download</a> · <a href="https://github.com/fursonek/smooth">The original</a> · <a href="https://discord.gg/ypYdthMUR6">Discord</a> · <a href="CHANGELOG.md">What is new</a></p>
 
 ![Dark theme: quick settings, home panel and Start above the bar](docs/images/dark.jpg)
 
@@ -40,7 +40,7 @@ There is also a switch for the VPN of Happ, in the same list.
 ([#452](https://github.com/fursonek/smooth/pull/452), Sypho144iq), plugins ([#341](https://github.com/fursonek/smooth/pull/341), Alby7503), and mine:
 [#1393](https://github.com/fursonek/smooth/pull/1393) and [#1394](https://github.com/fursonek/smooth/pull/1394).
 
-To get it, open the last green run under [Actions](https://github.com/undergodst/smooth/actions/workflows/ci.yml?query=branch%3Aclawd) and take `smooth-x64` at the bottom; GitHub wants you to be signed in for that.
+To get it, download `smooth.exe` from the [latest release](https://github.com/undergodst/smooth/releases/latest).
 Updates from inside look at this fork, not at the original.
 
 ## What it does
