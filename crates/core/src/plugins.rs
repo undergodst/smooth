@@ -88,6 +88,8 @@ pub struct Face {
     /// A small picture instead of the icon.
     pub sprite: Sprite,
     pub text: String,
+    /// On the bar instead of the text, one above the other. The text is then only for screen readers.
+    pub meters: Vec<Meter>,
     #[serde(rename = "panel")]
     pub rows: Vec<Row>,
     /// Above the rows, and always in sight.
@@ -96,12 +98,21 @@ pub struct Face {
     /// Below the rows.
     pub button: Tab,
 }
+/// How much of something is used, from 0 to 1.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Meter {
+    pub text: String,
+    pub value: f32,
+}
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Head {
     pub sprite: Sprite,
     pub title: String,
     pub sub: String,
+    /// There is a gear next to it, and this is what the plugin is told when it is clicked.
+    pub settings: String,
 }
 /// Something to choose or to press.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -160,6 +171,21 @@ pub struct Row {
     pub url: String,
     /// Without an address: what the plugin is told when it is clicked.
     pub id: String,
+    /// On a card of its own, like a setting.
+    pub card: bool,
+    /// A switch on the right of the card, and how it stands.
+    pub switch: Option<bool>,
+    /// Or a small button there.
+    pub side: Tab,
+    /// It can be swiped away, and this is what the plugin is told then.
+    pub gone: String,
+    /// On the left of the card: an emoji, or a glyph of Segoe Fluent Icons.
+    pub icon: String,
+}
+impl Row {
+    pub fn is_card(&self) -> bool {
+        !self.caption && (self.card || self.switch.is_some() || !self.side.text.is_empty())
+    }
 }
 
 /// Reads one line; `None` when it is not a message.
@@ -173,6 +199,11 @@ pub fn face(line: &str) -> Option<Face> {
     }
     clean(&mut f.head.title, 60);
     clean(&mut f.head.sub, 80);
+    f.meters.truncate(2);
+    for m in &mut f.meters {
+        clean(&mut m.text, 6);
+        m.value = m.value.clamp(0.0, 1.0);
+    }
     f.tabs.truncate(TABS);
     f.tabs.iter_mut().chain([&mut f.button]).for_each(|t| clean(&mut t.text, 40));
     f.rows.truncate(ROWS);
@@ -180,6 +211,8 @@ pub fn face(line: &str) -> Option<Face> {
         clean(&mut r.title, 160);
         clean(&mut r.sub, 160);
         r.text = r.text.chars().take(TEXT).map(|c| if c.is_control() && c != '\n' { ' ' } else { c }).collect();
+        clean(&mut r.side.text, 24);
+        clean(&mut r.icon, 12);
         r.buttons.truncate(TABS);
         r.buttons.iter_mut().for_each(|b| clean(&mut b.text, 80));
         r.chart.drain(..r.chart.len().saturating_sub(POINTS));
@@ -231,6 +264,14 @@ mod tests {
         assert_eq!(face("Traceback (most recent call last):"), None);
         assert_eq!(face("{\"text\": 3}"), None);
         assert_eq!(face(&format!("{{\"text\":\"{}\"}}", "ż".repeat(500))).unwrap().text.chars().count(), 40);
+    }
+    #[test]
+    fn a_switch_or_a_button_makes_a_card() {
+        let f = face(r#"{"panel":[{"title":"a","switch":false,"id":"s"},{"title":"b","side":{"text":"Look","id":"l"}},{"title":"c"},{"title":"d","caption":true,"card":true}]}"#).unwrap();
+        assert_eq!(f.rows.iter().map(Row::is_card).collect::<Vec<_>>(), [true, true, false, false]);
+        let m = face(r#"{"meters":[{"text":"5h","value":7},{"value":0.5},{}]}"#).unwrap().meters;
+        assert_eq!(m.iter().map(|m| m.value).collect::<Vec<_>>(), [1.0, 0.5]);
+        assert_eq!((f.rows[0].switch, f.rows[1].side.id.as_str()), (Some(false), "l"));
     }
     #[test]
     fn a_chart_keeps_its_newest_numbers_between_0_and_1() {

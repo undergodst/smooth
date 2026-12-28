@@ -563,3 +563,5 @@ km/h = km/h
 Auto = 自動
 Skip API keys and secrets = 略過 API 金鑰與機密
 Leaves tokens, private keys and secret values out of what you copy = 不將權杖、私鑰與機密值存入剪貼簿記錄
+What Claude Code is doing, and its limits = Claude Code 正在做什麼及其限額
+Switches the VPN of Happ on and off = 開啟或關閉 Happ 的 VPN

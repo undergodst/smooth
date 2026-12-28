@@ -77,6 +77,16 @@ fn main() {
         "--install" => end(install::install()),
         "--uninstall" => end(install::uninstall()),
         "--claude-statusline" => install::claude_line(),
+        "--clawd" | "--clawd-hook" | "--vpn" => {
+            let c = smooth_core::config::Config::load(&app::file("config.toml"));
+            smooth_core::i18n::set_language(smooth_core::i18n::resolve(&c.general.language, util::system_look().language));
+            let dir = plugins::dir().join(plugins::CLAWD);
+            match first {
+                "--clawd" => smooth_islands::clawd::run(&util::data_dir(), &dir),
+                "--vpn" => smooth_islands::vpn::run(),
+                _ => smooth_islands::hook::run(&dir),
+            }
+        }
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "/?" => println!("{HELP}"),
         other => {

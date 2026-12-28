@@ -474,7 +474,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     Some(_) => f.add(20.0, |ui, r| ui.center(&face.icon, r, 14.0, 400, c.text)),
                     None => {}
                 }
-                if !face.text.is_empty() {
+                if !face.meters.is_empty() {
+                    meters(f, &face.meters, sprite > 0.0 || !face.icon.is_empty());
+                } else if !face.text.is_empty() {
                     f.gap(if face.icon.is_empty() && sprite == 0.0 { 0.0 } else { 7.0 });
                     f.text(&face.text, 13.0, 600, c.text);
                 }
@@ -484,6 +486,29 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         _ => {}
     }
     f.gap(14.0);
+}
+
+/// Thin bars above each other: what it is, how much of it is used, and the number.
+fn meters(f: &mut Flow, all: &[smooth_core::plugins::Meter], after: bool) {
+    const BAR: f32 = 46.0;
+    const LINE: f32 = 14.0;
+    let c = f.c;
+    let label = all.iter().map(|m| f.sh.measure(&m.text, 10.5, 400, None).0).fold(0.0, f32::max).ceil() + 1.0;
+    let number = f.sh.measure("88%", 10.5, 600, None).0.ceil() + 1.0;
+    f.gap(if after { 9.0 } else { 0.0 });
+    f.add(label + 6.0 + BAR + 6.0 + number, |ui, r| {
+        let top = r.cy() - all.len() as f32 * LINE / 2.0;
+        for (i, m) in all.iter().enumerate() {
+            let mut q = rect(r.x, top + i as f32 * LINE, r.w, LINE);
+            ui.text(&m.text, q.cut_left(label), 10.5, 400, c.dim);
+            ui.right(&percent(m.value), q.cut_right(number), 10.5, 600, c.text);
+            let b = rect(q.x + 6.0, q.cy() - 2.0, BAR, 4.0);
+            ui.p.fill(b, 2.0, load_track(&c, m.value));
+            if m.value > 0.0 {
+                ui.p.fill(rect(b.x, b.y, (b.w * m.value).max(4.0), b.h), 2.0, load_color(&c, m.value));
+            }
+        }
+    });
 }
 
 /// Seconds since 1970 in UTC; the state keeps local time.

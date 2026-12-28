@@ -3,9 +3,13 @@ use crate::app::{file, App};
 use crate::jobs::Msg;
 use crate::views::topic;
 use smooth_core::config::{Config, Island};
+use smooth_core::i18n::tr;
 use smooth_core::plugins::{self, Face, Id, Manifest};
 use smooth_platform::plugins::{start, Event};
 use std::path::PathBuf;
+
+/// The island that is part of this program.
+pub const CLAWD: &str = "claude";
 
 pub fn dir() -> PathBuf {
     file("plugins")
@@ -20,6 +24,14 @@ fn found() -> Vec<(Id, Result<Manifest, String>)> {
             Some((id, plugins::manifest(id, &std::fs::read_to_string(f.path().join("plugin.toml")).ok()?)))
         })
         .collect();
+    // These come with this program. A folder of the same name with a `plugin.toml` in it takes their place.
+    let own = [(CLAWD, "Clawd", tr("What Claude Code is doing, and its limits"), "--clawd"), ("vpn", "Happ VPN", tr("Switches the VPN of Happ on and off"), "--vpn")];
+    for (folder, name, about, flag) in own {
+        let (Some(id), Ok(exe)) = (Id::new(folder), std::env::current_exe()) else { continue };
+        if !v.iter().any(|p| p.0 == id) && std::fs::create_dir_all(dir().join(folder)).is_ok() {
+            v.push((id, Ok(Manifest { name: name.into(), about: about.into(), command: vec![exe.to_string_lossy().into(), flag.into()] })));
+        }
+    }
     v.sort_by_key(|p| p.0.name());
     v
 }

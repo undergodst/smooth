@@ -560,3 +560,5 @@ km/h = km/h
 Auto = Auto
 Skip API keys and secrets = Salta chiavi API e segreti
 Leaves tokens, private keys and secret values out of what you copy = Esclude token, chiavi private e valori segreti dalla cronologia
+What Claude Code is doing, and its limits = Cosa sta facendo Claude Code e i suoi limiti
+Switches the VPN of Happ on and off = Attiva e disattiva la VPN di Happ

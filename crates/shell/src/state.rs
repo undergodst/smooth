@@ -233,6 +233,8 @@ pub enum Act {
     Update,
     /// Tell a plugin what was clicked.
     Plugin(Id, String),
+    /// A row of a plugin was sent away.
+    PluginGone(Id, String),
     PluginRestart(Id),
     ColorPicker,
     Quit,
@@ -405,6 +407,8 @@ pub struct State {
     pub volume_until: Option<Instant>,
     /// The screen whose pill is pointed at.
     pub over_pill: Option<isize>,
+    /// The row of a plugin that is being swiped away, and how far it is.
+    pub swipe: Option<(Id, String, f32)>,
     /// Paused from the pill: the music stays there until the pointer leaves, or it could not go on from there.
     pub hold_music: bool,
     pub tray: Vec<os::tray::Icon>,
@@ -499,6 +503,7 @@ impl State {
             shot: None,
             volume_until: None,
             over_pill: None,
+            swipe: None,
             hold_music: false,
             tray: vec![],
             weather: None,

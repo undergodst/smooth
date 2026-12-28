@@ -1,5 +1,11 @@
-//! What our islands have in common: they print a line for Smooth when something has changed.
+//! The islands of this version of Smooth: Clawd, and a switch for a VPN. To the rest of it they are plugins like any other, only that the
+//! program is Smooth itself: `smooth --clawd` prints a line when something has changed, and `smooth --clawd-hook` is what Claude Code runs.
 pub mod art;
+pub mod clawd;
+mod connect;
+pub mod hook;
+mod lang;
+pub mod vpn;
 pub mod wt;
 use serde_json::{json, Value};
 use std::io::Write;

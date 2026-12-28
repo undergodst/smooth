@@ -1,6 +1,7 @@
 //! A button for the VPN of Happ: says whether its tunnel is up, and a click switches it.
+use crate::lang::t;
+use crate::{sprite, Voice};
 use serde_json::{json, Value};
-use smooth_islands::{sprite, Voice};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::sync::mpsc::{channel, RecvTimeoutError};
@@ -60,12 +61,12 @@ fn face(on: bool, busy: bool) -> Value {
     } else if on {
         "VPN"
     } else {
-        "VPN выкл"
+        t("VPN off", "VPN выкл")
     };
     json!({ "sprite": sprite(rows, &[("g", colour), ("w", "#ffffff")]), "text": text })
 }
 
-fn main() {
+pub fn run() {
     let (tx, clicks) = channel();
     std::thread::spawn(move || {
         for l in std::io::stdin().lines().map_while(Result::ok) {

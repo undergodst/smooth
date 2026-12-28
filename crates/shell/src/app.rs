@@ -39,6 +39,8 @@ pub enum Tick {
     Minute,
     Second,
     Stats,
+    /// Two fingers have stopped swiping.
+    Swipe,
     /// Something the pill shows has run out.
     Pill,
     MediaGap,
@@ -645,6 +647,7 @@ impl App {
                     self.close(false);
                 }
             }
+            Tick::Swipe => self.swiped(false),
             Tick::Reveal => {
                 // A window may have come into the corner by now.
                 self.look_around();

@@ -1,11 +1,12 @@
-//! Clawd on the bar: which sessions of Claude Code are at work and which wait for an answer. A hook writes a small file for each
-//! session into `sessions`; this only reads them.
-use serde::Deserialize;
+//! What is on the island and in its panel. The hook in `hook` writes a small file for each session; this only reads them, and answers.
+use crate::art::{clawd, Mood};
+use crate::connect::{self, Other, Place};
+use crate::lang::t;
+use crate::{now, wt, Voice};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use smooth_islands::art::{clawd, Mood};
-use smooth_islands::{now, wt, Voice};
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime};
 use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -26,6 +27,8 @@ struct Session {
     name: String,
     cwd: String,
     distro: String,
+    /// `CLAUDE_CONFIG_DIR`, or nothing.
+    config: String,
     pid: u32,
     /// The name of its tab, if it was opened from here.
     tab: String,
@@ -44,6 +47,8 @@ struct Session {
     day: String,
     done: u32,
     worked: i64,
+    /// Sent away from the panel. The next thing that happens in it brings it back.
+    hidden: bool,
 }
 
 /// Nobody says when somebody stops Claude with Esc, so after this long without a word it is not working any more.
@@ -113,7 +118,15 @@ fn sessions(dir: &Path, now: i64) -> Vec<Session> {
     v
 }
 
-fn today() -> String {
+/// The file is written anew by the hook, so this lasts until then.
+fn hide(dir: &Path, id: &str) {
+    let p = dir.join(format!("{id}.json"));
+    let Some(mut v) = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return };
+    v["hidden"] = json!(true);
+    let _ = smooth_core::store::write_atomic(&p, v.to_string().as_bytes());
+}
+
+pub fn today() -> String {
     let t = unsafe { GetLocalTime() };
     format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay)
 }
@@ -121,21 +134,54 @@ fn today() -> String {
 /// How much of a limit is used, in per cent, and when it starts over.
 #[derive(Clone, Debug, PartialEq)]
 struct Limit {
-    name: &'static str,
-    short: &'static str,
+    /// In seconds.
+    length: i64,
     used: f64,
     resets_at: i64,
 }
+const FIVE: i64 = 5 * 3600;
+const WEEK: i64 = 7 * 86400;
+impl Limit {
+    fn name(&self) -> &'static str {
+        if self.length == WEEK {
+            t("Week", "Неделя")
+        } else {
+            t("5 hours", "5 часов")
+        }
+    }
+    fn short(&self) -> &'static str {
+        if self.length == WEEK {
+            t("7d", "нед")
+        } else {
+            t("5h", "5ч")
+        }
+    }
+}
+/// The desktop app keeps a history of the limits for itself, in one folder for each edition of it.
+fn desktop(now: i64) -> Option<Account> {
+    const NAME: &str = "plan-usage-history.json";
+    let dir = |v: &str| std::env::var_os(v).map(PathBuf::from);
+    let editions = std::fs::read_dir(dir("LOCALAPPDATA")?.join("Claude-Data")).into_iter().flatten().flatten().map(|e| e.path());
+    let files = editions.chain(dir("APPDATA").map(|d| d.join("Claude"))).map(|d| d.join(NAME));
+    let newest = files.filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f))).max_by_key(|f| f.0)?.1;
+    let plan = smooth_core::usage::claude_app(&std::fs::read_to_string(newest).ok()?, now)?;
+    let mut limits: Vec<Limit> =
+        plan.windows.iter().filter(|w| w.label.is_empty()).map(|w| Limit { length: if w.length > 86400 { WEEK } else { FIVE }, used: w.used as f64, resets_at: w.resets_at }).collect();
+    limits.sort_by_key(|l| l.length);
+    Some(Account { id: DESKTOP.into(), name: "Desktop".into(), limits })
+}
+const DESKTOP: &str = "desktop";
+
 /// What Smooth wrote down about the limits of one account.
 fn limits(json: &str, now: i64) -> Vec<Limit> {
     let v: Value = serde_json::from_str(json).unwrap_or_default();
-    [("five_hour", "5 часов", "5ч"), ("seven_day", "неделя", "нед")]
+    [("five_hour", FIVE), ("seven_day", WEEK)]
         .into_iter()
-        .filter_map(|(key, name, short)| {
+        .filter_map(|(key, length)| {
             let w = v.get("rate_limits")?.get(key)?;
             let resets_at = w.get("resets_at")?.as_f64()? as i64;
             let used = w.get("used_percentage")?.as_f64()?;
-            Some(Limit { name, short, used: if resets_at <= now { 0.0 } else { used }, resets_at })
+            Some(Limit { length, used: if resets_at <= now { 0.0 } else { used }, resets_at })
         })
         .collect()
 }
@@ -171,10 +217,10 @@ fn accounts(dir: &Path, now: i64) -> Vec<Account> {
 
 fn span(secs: i64) -> String {
     match secs.max(0) / 60 {
-        0 => "меньше минуты".into(),
-        m @ 1..60 => format!("{m} мин"),
-        m @ 60..1440 => format!("{} ч {} мин", m / 60, m % 60),
-        m => format!("{} д {} ч", m / 1440, m % 1440 / 60),
+        0 => t("less than a minute", "меньше минуты").into(),
+        m @ 1..60 => format!("{m} {}", t("min", "мин")),
+        m @ 60..1440 => format!("{} {} {} {}", m / 60, t("h", "ч"), m % 60, t("min", "мин")),
+        m => format!("{} {} {} {}", m / 1440, t("d", "д"), m % 1440 / 60, t("h", "ч")),
     }
 }
 
@@ -197,9 +243,9 @@ impl Ask {
     /// All of what it wants to do, or `None` if that cannot be shown whole. What you cannot read you should not allow from here.
     fn what(&self) -> Option<String> {
         let s = match self.tool.as_str() {
-            "Bash" | "Monitor" => self.str("command").to_string(),
+            "Bash" | "PowerShell" | "Monitor" => self.str("command").to_string(),
             "Write" => format!("{}\n\n{}", self.str("file_path"), self.str("content")),
-            "Edit" => format!("{}\n\nбыло:\n{}\n\nстанет:\n{}", self.str("file_path"), self.str("old_string"), self.str("new_string")),
+            "Edit" => format!("{}\n\n{}\n{}\n\n{}\n{}", self.str("file_path"), t("before:", "было:"), self.str("old_string"), t("after:", "станет:"), self.str("new_string")),
             "WebFetch" => self.str("url").to_string(),
             "ExitPlanMode" | "AskUserQuestion" => return None,
             _ => serde_json::to_string_pretty(&self.input).ok()?,
@@ -221,13 +267,13 @@ impl Ask {
     }
     fn title(&self) -> String {
         match self.tool.as_str() {
-            "Bash" | "Monitor" => "Выполнить команду?".into(),
-            "Write" => "Записать файл?".into(),
-            "Edit" => "Изменить файл?".into(),
-            "WebFetch" => "Открыть сайт?".into(),
-            "ExitPlanMode" => "План готов, посмотри его".into(),
-            "AskUserQuestion" => "Есть вопрос".into(),
-            t => format!("Разрешить {t}?"),
+            "Bash" | "PowerShell" | "Monitor" => t("Run this command?", "Выполнить команду?").into(),
+            "Write" => t("Write this file?", "Записать файл?").into(),
+            "Edit" => t("Change this file?", "Изменить файл?").into(),
+            "WebFetch" => t("Open this page?", "Открыть сайт?").into(),
+            "ExitPlanMode" => t("The plan is ready for you", "План готов, посмотри его").into(),
+            "AskUserQuestion" => t("A question", "Есть вопрос").into(),
+            name => format!("{} {name}?", t("Allow", "Разрешить")),
         }
     }
 }
@@ -235,6 +281,7 @@ impl Ask {
 /// The questions that are open, how long each has been in sight, and the answers given so far.
 #[derive(Default)]
 struct Asks {
+    dir: PathBuf,
     /// The time of the file, and when we saw that time first. The hook changes it as long as it waits.
     beat: HashMap<String, (SystemTime, Instant)>,
     first: HashMap<String, Instant>,
@@ -245,12 +292,13 @@ struct Asks {
 const DEAD: Duration = Duration::from_secs(8);
 /// A button that has just appeared under the pointer was not meant.
 const CALM: Duration = Duration::from_millis(1200);
-const ASKS: &str = "asks";
+pub const ASKS: &str = "asks";
+pub const SESSIONS: &str = "sessions";
 
 impl Asks {
     fn read(&mut self) {
         let mut open = vec![];
-        for f in std::fs::read_dir(ASKS).into_iter().flatten().flatten() {
+        for f in std::fs::read_dir(&self.dir).into_iter().flatten().flatten() {
             let path = f.path();
             if path.extension().is_none_or(|e| e != "json") {
                 continue;
@@ -306,14 +354,14 @@ impl Asks {
                 json!({ "answers": self.answers[&a.id] })
             }
         };
-        let to = Path::new(ASKS).join(format!("{id}.answer"));
+        let to = self.dir.join(format!("{id}.answer"));
         let new = to.with_extension("new");
         if std::fs::write(&new, said.to_string()).and_then(|_| std::fs::rename(&new, &to)).is_ok() {
             self.open.retain(|x| x.id != id);
         }
     }
     fn row(&self, a: &Ask, who: &str) -> Value {
-        let terminal = json!({ "text": "В терминал", "id": format!("open:{}", a.session) });
+        let terminal = json!({ "text": t("To the terminal", "В терминал"), "id": format!("open:{}", a.session) });
         let mut row = json!({ "title": a.title(), "sub": who, "mark": "#f0a040" });
         if let Some((n, (question, options))) = self.next(a) {
             let about: Vec<String> = options.iter().filter(|o| !o.1.is_empty()).map(|o| format!("{}: {}", o.0, o.1)).collect();
@@ -324,12 +372,12 @@ impl Asks {
         } else if let Some(what) = a.what() {
             row["text"] = json!(what);
             row["buttons"] = json!([
-                { "text": "Разрешить", "id": format!("ask:{}:allow", a.id), "on": true },
-                { "text": "Отклонить", "id": format!("ask:{}:deny", a.id) },
+                { "text": t("Allow", "Разрешить"), "id": format!("ask:{}:allow", a.id), "on": true },
+                { "text": t("Refuse", "Отклонить"), "id": format!("ask:{}:deny", a.id) },
                 terminal,
             ]);
         } else {
-            row["text"] = json!("Целиком сюда не помещается, ответь в терминале.");
+            row["text"] = json!(t("There is not enough room here to show all of it. Please answer in the terminal.", "Целиком сюда не помещается, ответь в терминале."));
             row["buttons"] = json!([terminal]);
         }
         row
@@ -340,18 +388,18 @@ impl Asks {
 fn mood(all: &[Session], asks: &[Ask], now: i64) -> (Mood, Option<String>) {
     let name = |id: &str| all.iter().find(|s| s.id == id).map_or("Claude", |s| s.title()).to_string();
     if let Some(a) = asks.first() {
-        return (Mood::Waiting, Some(format!("Нужен ответ: {}", name(&a.session))));
+        return (Mood::Waiting, Some(format!("{} {}", t("Needs an answer:", "Нужен ответ:"), name(&a.session))));
     }
     let of = |s: State| all.iter().find(|x| x.state(now) == s);
     if let Some(s) = of(State::Waiting) {
-        return (Mood::Waiting, Some(format!("Ждёт тебя: {}", s.title())));
+        return (Mood::Waiting, Some(format!("{} {}", t("Waits for you:", "Ждёт тебя:"), s.title())));
     }
     if let Some(s) = of(State::Failed) {
-        return (Mood::Sad, Some(format!("Сбой: {}", s.title())));
+        return (Mood::Sad, Some(format!("{} {}", t("Failed:", "Сбой:"), s.title())));
     }
     let done = all.iter().filter(|s| s.state(now) == State::Idle && now - s.ended < NEWS).max_by_key(|s| s.ended);
     if let Some(s) = done {
-        return (Mood::Happy, (s.ended - s.began >= SHORT).then(|| format!("Готово: {}", s.title())));
+        return (Mood::Happy, (s.ended - s.began >= SHORT).then(|| format!("{} {}", t("Done:", "Готово:"), s.title())));
     }
     // The one that did something last.
     if let Some(s) = all.iter().filter(|s| s.state(now) == State::Working).max_by_key(|s| s.seen) {
@@ -388,29 +436,39 @@ struct View<'a> {
     today: &'a str,
     now: i64,
     tick: u64,
+    /// Tell on the bar what has just happened.
+    news: bool,
+    /// Show those that are closed.
+    recent: bool,
 }
 
 fn face(v: &View) -> (Value, Mood) {
     let (all, now) = (v.all, v.now);
     let chosen = v.accounts.iter().find(|a| a.id == v.chosen);
     let (mood, news) = mood(all, &v.asks.open, now);
+    let news = news.filter(|_| v.news);
     let hot = v.accounts.iter().any(|a| a.fullest() >= HOT);
     // Five hours first, then the week.
-    let limits = || chosen.map_or(String::new(), |a| a.limits.iter().map(|l| format!("{} {:.0}%", l.short, l.used)).collect::<Vec<_>>().join(" · "));
+    let limits = || chosen.map_or(String::new(), |a| a.limits.iter().map(|l| format!("{} {:.0}%", l.short(), l.used)).collect::<Vec<_>>().join(" · "));
     let picture = clawd(mood, hot, v.tick);
+    let meters: Vec<Value> = chosen.iter().flat_map(|a| &a.limits).map(|l| json!({ "text": l.short(), "value": l.used / 100.0 })).collect();
 
     let (done, worked) = all.iter().filter(|s| s.day == v.today).fold((0, 0), |n, s| (n.0 + s.done, n.1 + s.worked));
-    let day = if done == 0 { "сегодня задач ещё не было".into() } else { format!("сегодня задач: {done}, в работе {}", span(worked)) };
+    let day = if done == 0 {
+        t("no tasks yet today", "сегодня задач ещё не было").into()
+    } else {
+        format!("{} {done}, {} {}", t("tasks today:", "сегодня задач:"), t("at work for", "в работе"), span(worked))
+    };
     let title = match mood {
-        Mood::Waiting => "Нужен ты",
-        Mood::Happy => "Готово!",
-        Mood::Sad => "Что-то сломалось",
-        Mood::Oops => "Ой",
-        _ if hot => "Лимит почти всё",
-        Mood::Run | Mood::Type | Mood::Read | Mood::Web | Mood::Help => "В деле",
-        Mood::Idle => "На связи",
-        Mood::Yawn => "Скучает",
-        Mood::Asleep => "Спит",
+        Mood::Waiting => t("Needs you", "Нужен ты"),
+        Mood::Happy => t("Done!", "Готово!"),
+        Mood::Sad => t("Something broke", "Что-то сломалось"),
+        Mood::Oops => t("Oops", "Ой"),
+        _ if hot => t("Nearly out of limit", "Лимит почти всё"),
+        Mood::Run | Mood::Type | Mood::Read | Mood::Web | Mood::Help => t("At work", "В деле"),
+        Mood::Idle => t("Here", "На связи"),
+        Mood::Yawn => t("Bored", "Скучает"),
+        Mood::Asleep => t("Asleep", "Спит"),
     };
 
     let who = |s: &Session| v.accounts.iter().find(|a| a.id == s.account).map_or("Claude", |a| &a.name).to_string();
@@ -420,51 +478,70 @@ fn face(v: &View) -> (Value, Mood) {
         rows.push(v.asks.row(a, &from));
     }
     for l in chosen.iter().flat_map(|a| &a.limits) {
-        let sub = if l.resets_at > now { format!("сброс через {}", span(l.resets_at - now)) } else { "уже сброшен".into() };
-        rows.push(json!({ "title": format!("{} · {:.0}%", capital(l.name), l.used), "sub": sub, "chart": [l.used / 100.0] }));
+        let sub = match l.resets_at {
+            0 => String::new(),
+            at if at > now => format!("{} {}", t("starts over in", "сброс через"), span(at - now)),
+            _ => t("has started over", "уже сброшен").into(),
+        };
+        rows.push(json!({ "title": format!("{} · {:.0}%", l.name(), l.used), "sub": sub, "chart": [l.used / 100.0] }));
+    }
+    if v.accounts.is_empty() && all.is_empty() {
+        rows.push(json!({
+            "title": t("Clawd does not know your Claude yet", "Clawd ещё не знает твоего Claude"),
+            "sub": t("Claude Code of Windows or WSL, or the desktop app", "Claude Code из Windows или WSL, либо приложение"),
+            "buttons": [{ "text": t("Connect", "Подключить"), "id": "settings", "on": true }],
+        }));
     }
     let crowded = crowded(all, now);
     let mut group = |name: &str, of: &mut dyn Iterator<Item = &Session>| {
         let mut first = true;
         for s in of {
             if std::mem::take(&mut first) {
-                rows.push(json!({ "title": name, "caption": true }));
+                let mut caption = json!({ "title": name, "caption": true });
+                if s.state(now) == State::Closed {
+                    caption["side"] = json!({ "text": t("Clear", "Очистить"), "id": "clear" });
+                }
+                rows.push(caption);
             }
             let time = span(now - s.since);
             let state = s.state(now);
             let (mark, what) = match state {
-                State::Waiting => ("#f0a040", format!("ждёт {time}{}", after(": ", &s.message))),
-                State::Failed => ("#f0506e", format!("сбой{}", after(": ", &s.message))),
+                State::Waiting => ("#f0a040", format!("{} {time}{}", t("waits", "ждёт"), after(": ", &s.message))),
+                State::Failed => ("#f0506e", format!("{}{}", t("failed", "сбой"), after(": ", &s.message))),
                 State::Working => ("#3fb96a", format!("{time}{}", after(" · ", &s.doing))),
-                State::Idle => ("#8a8a8a", "свободен".into()),
-                State::Closed => ("", format!("закрыта {time} назад")),
+                State::Idle => ("#8a8a8a", t("free", "свободен").into()),
+                State::Closed => ("", format!("{} {time}{}", t("closed", "закрыта"), t(" ago", " назад"))),
             };
             let place = if s.name.is_empty() { who(s) } else { format!("{} · {}", s.folder(), who(s)) };
             let mut more = vec![];
             if state != State::Closed && crowded.contains(s.repo.as_str()) {
-                more.push("в этой папке не одна сессия".to_string());
+                more.push(t("not the only session in this folder", "в этой папке не одна сессия").to_string());
             }
             if state != State::Closed && s.context >= FULL {
-                more.push(format!("контекст заполнен на {}%, скоро сожмётся", s.context));
+                more.push(format!("{} {}%{}", t("context at", "контекст заполнен на"), s.context, t(", will be summed up soon", ", скоро сожмётся")));
             }
-            let full = if state != State::Closed && (1..FULL).contains(&s.context) { format!(" · контекст {}%", s.context) } else { String::new() };
+            let full = if state != State::Closed && (1..FULL).contains(&s.context) { format!(" · {} {}%", t("context", "контекст"), s.context) } else { String::new() };
             let mut row = json!({ "title": s.title(), "sub": format!("{what} · {place}{full}"), "mark": mark, "id": format!("open:{}", s.id) });
+            if matches!(state, State::Idle | State::Closed) {
+                row["gone"] = json!(format!("gone:{}", s.id));
+            }
             if !more.is_empty() {
                 row["text"] = json!(more.join(" · "));
             }
             rows.push(row);
         }
     };
-    group("Задачи", &mut all.iter().filter(|s| s.state(now) != State::Closed));
-    group("Недавние", &mut all.iter().filter(|s| s.state(now) == State::Closed).take(CLOSED));
+    group(t("Tasks", "Задачи"), &mut all.iter().filter(|s| s.state(now) != State::Closed && !s.hidden));
+    group(t("Recent", "Недавние"), &mut all.iter().filter(|s| v.recent && s.state(now) == State::Closed && !s.hidden).take(CLOSED));
 
     let tab = |a: &Account| json!({ "text": a.name, "id": format!("account:{}", a.id), "on": a.id == v.chosen });
     let face = json!({
         "sprite": picture,
+        "meters": if news.is_some() { vec![] } else { meters },
         "text": news.map_or_else(limits, |n| short(&n, 34)),
-        "head": { "sprite": picture, "title": title, "sub": day },
+        "head": { "sprite": picture, "title": title, "sub": day, "settings": "settings" },
         "tabs": if v.accounts.len() > 1 { v.accounts.iter().map(tab).collect() } else { vec![] },
-        "button": { "text": format!("Новая сессия, {}", chosen.map_or("Claude", |a| &a.name)), "id": "new" },
+        "button": { "text": format!("{}, {}", t("New session", "Новая сессия"), chosen.map_or("Claude", |a| &a.name)), "id": "new" },
         "panel": rows,
     });
     (face, mood)
@@ -483,39 +560,142 @@ fn after(between: &str, s: &str) -> String {
         format!("{between}{s}")
     }
 }
-fn capital(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
-}
 
-/// The command of an account; `claude2` is a small script that sets `CLAUDE_CONFIG_DIR`.
-fn program(account: &str) -> &'static str {
-    if account == "claude-2" {
-        "claude2"
-    } else {
-        "claude"
-    }
-}
 /// To the tab where it is open. One that was closed is opened again.
 fn enter(s: &Session) {
-    let id = s.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') && wt::plain(&s.id);
-    if !(id && wt::plain(&s.cwd) && wt::plain(&s.distro)) {
+    if !s.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') || !wt::plain(&s.id) {
         return;
     }
     if s.state != "closed" && wt::alive(&s.distro, s.pid) {
         wt::go(if s.tab.is_empty() { &s.name } else { &s.tab });
     } else {
-        wt::open(&s.distro, &s.cwd, s.title(), &format!("{} --resume {}", program(&s.account), s.id));
+        wt::open(&s.distro, &s.config, &s.cwd, s.title(), &format!("--resume {}", s.id));
+    }
+}
+fn new(account: &str, name: &str, all: &[Session], known: &[Known]) {
+    if account == DESKTOP {
+        // Windows hands the address to the app.
+        let _ = std::process::Command::new("explorer.exe").arg("claude://").spawn();
+        return;
+    }
+    let last = all.iter().find(|s| s.account == account).map(|s| (s.distro.clone(), s.config.clone()));
+    let (distro, config) = last.or_else(|| known.iter().find(|k| k.account == account).map(|k| (k.distro.clone(), k.config.clone()))).unwrap_or_default();
+    let dir = if distro.is_empty() { std::env::var("USERPROFILE").unwrap_or_default() } else { "~".into() };
+    let time = unsafe { GetLocalTime() };
+    // The time tells one from another.
+    wt::open(&distro, &config, &dir, &format!("{name} {:02}.{:02}.{:02}", time.wHour, time.wMinute, time.wSecond), "");
+}
+
+/// Where a connected Claude Code is, so that a session can be started before there was any.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Known {
+    account: String,
+    distro: String,
+    config: String,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Permissions and questions can be answered from the panel.
+    pub answers: bool,
+    news: bool,
+    /// Those that are closed are listed too.
+    recent: bool,
+    /// The limits of the desktop app. Until somebody says so, only if there are no others.
+    desktop: Option<bool>,
+    account: String,
+    known: Vec<Known>,
+}
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings { answers: true, news: true, recent: true, desktop: None, account: String::new(), known: vec![] }
+    }
+}
+const SETTINGS: &str = "settings.json";
+impl Settings {
+    pub fn load(dir: &Path) -> Settings {
+        std::fs::read(dir.join(SETTINGS)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+    fn save(&self, dir: &Path) {
+        if let Ok(s) = serde_json::to_string_pretty(self) {
+            let _ = smooth_core::store::write_atomic(&dir.join(SETTINGS), s.as_bytes());
+        }
     }
 }
 
-const CHOSEN: &str = "account.txt";
-
-fn main() {
-    if std::env::args().nth(1).is_some_and(|a| a == "--pictures") {
-        let all: Vec<Value> = Mood::ALL.iter().map(|m| json!({ "mood": format!("{m:?}"), "frames": (0..8).map(|t| clawd(*m, false, t)).collect::<Vec<_>>() })).collect();
-        return println!("{}", json!(all));
+/// The page behind the gear.
+#[derive(Default)]
+struct Page {
+    places: Vec<(Place, (bool, bool))>,
+    others: Vec<Other>,
+    /// Distributions that somebody wanted to be looked into.
+    wake: Vec<String>,
+    /// The one that is being started.
+    busy: String,
+    app: bool,
+    wrong: Option<(usize, String)>,
+}
+impl Page {
+    fn look(wake: Vec<String>) -> Page {
+        let (places, others) = connect::places(&wake);
+        Page { places: places.into_iter().map(|p| (p.clone(), connect::state(&p))).collect(), others, wake, app: desktop(now()).is_some(), ..Default::default() }
     }
+    fn face(&self, s: &Settings, shown: bool, tick: u64) -> Value {
+        const WINDOWS: &str = "\u{E7F8}";
+        const LINUX: &str = "\u{E756}";
+        let icon = |system: &str| if system == "Windows" { WINDOWS } else { LINUX };
+        let mut rows = vec![json!({ "title": "Claude Code", "caption": true })];
+        for (i, (p, (on, line))) in self.places.iter().enumerate() {
+            let blind = if *on && !line { t(" · no limits: it has a status line of its own", " · без лимитов: занята строка статуса") } else { "" };
+            let mut row = json!({ "icon": icon(p.system()), "title": p.system(), "sub": format!("{}{blind}", p.folder()), "switch": on, "id": format!("place:{i}") });
+            if let Some((_, w)) = self.wrong.as_ref().filter(|w| w.0 == i) {
+                row["text"] = json!(w);
+            }
+            rows.push(row);
+        }
+        for o in &self.others {
+            rows.push(match o {
+                Other::Nothing(d) => json!({ "icon": icon(d), "title": d, "sub": t("no Claude Code here", "Claude Code здесь не найден"), "card": true }),
+                Other::Asleep(d) if *d == self.busy => json!({ "icon": LINUX, "title": d, "sub": t("starting…", "запускаю…"), "card": true }),
+                Other::Asleep(d) => json!({ "icon": LINUX, "title": d, "sub": t("WSL, not running", "WSL, не запущен"), "side": { "text": t("Look inside", "Проверить"), "id": format!("wake:{d}") } }),
+            });
+        }
+        rows.push(json!({ "title": "Claude Desktop", "caption": true }));
+        rows.push(if self.app {
+            json!({ "icon": "\u{EC4A}", "title": t("Show its limits", "Показывать лимиты"), "sub": t("as the app knows them", "какими их знает приложение"), "switch": shown, "id": "desktop" })
+        } else {
+            json!({ "icon": "\u{EC4A}", "title": t("Not found", "Не найден"), "sub": t("or it has no limits yet", "или лимитов у него ещё нет"), "card": true })
+        });
+        rows.push(json!({ "title": "Clawd", "caption": true }));
+        rows.push(
+            json!({ "icon": "\u{E8BD}", "title": t("Answer from here", "Отвечать отсюда"), "sub": t("permissions and questions", "разрешения и вопросы"), "switch": s.answers, "id": "answers" }),
+        );
+        rows.push(
+            json!({ "icon": "\u{EA8F}", "title": t("News on the bar", "Новости на баре"), "sub": t("who is done and who needs you", "кто закончил и кому ты нужен"), "switch": s.news, "id": "news" }),
+        );
+        rows.push(json!({ "icon": "\u{E81C}", "title": t("Recent tasks", "Недавние задачи"), "sub": t("closed ones, to open them again", "закрытые, чтобы открыть снова"), "switch": s.recent, "id": "recent" }));
+        let picture = clawd(Mood::Idle, false, tick);
+        json!({
+            "sprite": picture,
+            "head": { "sprite": picture, "title": t("Settings", "Настройки"), "sub": t("restart the sessions that are open", "открытые сессии перезапусти") },
+            "button": { "text": t("Done", "Готово"), "id": "back" },
+            "panel": rows,
+        })
+    }
+    /// Connects or disconnects.
+    fn press(&mut self, i: usize, s: &mut Settings) {
+        let Some((p, (on, _))) = self.places.get(i).cloned() else { return };
+        let done = if on { connect::disconnect(&p) } else { connect::connect(&p) };
+        self.wrong = done.err().map(|e| (i, e));
+        // Two folders may share one file.
+        self.places.iter_mut().for_each(|p| p.1 = connect::state(&p.0));
+        s.known = self.places.iter().filter(|p| p.1 .0).map(|(p, _)| Known { account: p.account(), distro: p.distro.clone(), config: p.config.clone() }).collect();
+    }
+}
+
+/// `data` is the folder of Smooth, with the limits; what we keep ourselves is in `dir`.
+pub fn run(data: &Path, dir: &Path) {
     let (tx, clicks) = channel();
     std::thread::spawn(move || {
         for l in std::io::stdin().lines().map_while(Result::ok) {
@@ -527,58 +707,89 @@ fn main() {
         // The end of the input means that Smooth is gone.
         std::process::exit(0);
     });
-    let dir = Path::new("sessions");
-    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::create_dir_all(dir.join(SESSIONS));
     let mut voice = Voice::default();
-    // We run in `plugins/claude`, and the limits are in the folder of Smooth itself.
-    let smooth = Path::new("../..");
-    let mut known = vec![];
-    let mut asks = Asks::default();
-    let mut read = None::<Instant>;
-    let mut all = vec![];
-    let mut chosen = std::fs::read_to_string(CHOSEN).unwrap_or_default();
+    let mut settings = Settings::load(dir);
+    let mut asks = Asks { dir: dir.join(ASKS), ..Default::default() };
+    let (mut known, mut read, mut all) = (vec![], None::<Instant>, vec![]);
+    let mut page: Option<Page> = None;
+    // The limits are looked at now and then.
+    let mut fresh = None::<Instant>;
     for tick in 0u64.. {
         let now = now();
         if read.is_none_or(|t| t.elapsed() > Duration::from_millis(450)) {
             read = Some(Instant::now());
-            all = sessions(dir, now);
+            all = sessions(&dir.join(SESSIONS), now);
             asks.read();
         }
-        if tick.is_multiple_of(10) {
-            known = accounts(smooth, now);
+        if fresh.is_none_or(|t| t.elapsed() > Duration::from_secs(4)) {
+            fresh = Some(Instant::now());
+            known = accounts(data, now);
+            if settings.desktop.unwrap_or(known.is_empty()) {
+                known.extend(desktop(now));
+            }
         }
-        if !known.iter().any(|a| a.id == chosen) {
-            chosen = known.first().map_or("claude".into(), |a| a.id.clone());
+        if !known.iter().any(|a| a.id == settings.account) {
+            settings.account = known.first().map_or("claude".into(), |a| a.id.clone());
         }
-        let (said, mood) = face(&View { all: &all, asks: &asks, accounts: &known, chosen: &chosen, today: &today(), now, tick });
+        let (said, mood) = match &page {
+            Some(p) => (p.face(&settings, known.iter().any(|a| a.id == DESKTOP), tick), Mood::Idle),
+            None => face(&View { all: &all, asks: &asks, accounts: &known, chosen: &settings.account, today: &today(), now, tick, news: settings.news, recent: settings.recent }),
+        };
         voice.say(&said);
-        match clicks.recv_timeout(Duration::from_millis(mood.pace())) {
-            Ok(w) => match w.split_once(':') {
-                Some(("account", a)) => {
-                    chosen = a.into();
-                    let _ = std::fs::write(CHOSEN, a);
-                }
-                Some(("ask", rest)) => {
-                    if let Some((id, what)) = rest.split_once(':') {
-                        asks.click(id, what);
-                    }
-                }
-                Some(("open", id)) => {
-                    if let Some(s) = all.iter().find(|s| s.id == id) {
-                        enter(s);
-                    }
-                }
-                _ if w == "new" => {
-                    let distro = all.iter().map(|s| s.distro.as_str()).find(|d| wt::plain(d)).unwrap_or("Ubuntu-26.04");
-                    let t = unsafe { GetLocalTime() };
-                    // The time tells one from another.
-                    let title = format!("{} {:02}.{:02}.{:02}", if chosen == "claude-2" { "Claude 2" } else { "Claude" }, t.wHour, t.wMinute, t.wSecond);
-                    wt::open(distro, "~", &title, program(&chosen));
-                }
-                _ => {}
-            },
-            Err(RecvTimeoutError::Timeout) => {}
+        let w = match clicks.recv_timeout(Duration::from_millis(mood.pace())) {
+            Ok(w) => w,
+            Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => return,
+        };
+        let before = settings.clone();
+        match w.split_once(':').unwrap_or((&w, "")) {
+            ("account", a) => settings.account = a.into(),
+            ("ask", rest) => {
+                if let Some((id, what)) = rest.split_once(':') {
+                    asks.click(id, what);
+                }
+            }
+            ("open", id) => {
+                if let Some(s) = all.iter().find(|s| s.id == id) {
+                    enter(s);
+                }
+            }
+            ("new", _) => new(&settings.account, known.iter().find(|a| a.id == settings.account).map_or("Claude", |a| &a.name), &all, &settings.known),
+            ("settings", _) => page = Some(Page::look(vec![])),
+            ("back", _) => page = None,
+            ("place", i) => {
+                if let (Some(p), Ok(i)) = (&mut page, i.parse()) {
+                    p.press(i, &mut settings);
+                }
+            }
+            ("wake", d) => {
+                if let Some(p) = &mut page {
+                    // It takes some seconds to start.
+                    p.busy = d.into();
+                    voice.say(&p.face(&settings, known.iter().any(|a| a.id == DESKTOP), tick));
+                    let mut wake = std::mem::take(&mut p.wake);
+                    wake.push(d.into());
+                    page = Some(Page::look(wake));
+                }
+            }
+            ("desktop", _) => {
+                settings.desktop = Some(!known.iter().any(|a| a.id == DESKTOP));
+                fresh = None;
+            }
+            ("answers", _) => settings.answers ^= true,
+            ("news", _) => settings.news ^= true,
+            ("recent", _) => settings.recent ^= true,
+            ("gone" | "clear", id) => {
+                for s in all.iter_mut().filter(|s| if id.is_empty() { s.state(now) == State::Closed } else { s.id == id }) {
+                    s.hidden = true;
+                    hide(&dir.join(SESSIONS), &s.id);
+                }
+            }
+            _ => {}
+        }
+        if settings != before {
+            settings.save(dir);
         }
     }
 }
@@ -590,11 +801,11 @@ mod tests {
         Session { id: state.into(), state: state.into(), since, seen, cwd: format!("/home/{state}"), account: "claude".into(), ..Default::default() }
     }
     fn account(id: &str, five: f64, week: f64) -> Account {
-        let l = |name, short, used| Limit { name, short, used, resets_at: 200_000 };
-        Account { id: id.into(), name: id.into(), limits: vec![l("5 часов", "5ч", five), l("неделя", "нед", week)] }
+        let l = |length, used| Limit { length, used, resets_at: 200_000 };
+        Account { id: id.into(), name: id.into(), limits: vec![l(FIVE, five), l(WEEK, week)] }
     }
     fn show(all: &[Session], asks: &Asks, accounts: &[Account], now: i64) -> Value {
-        face(&View { all, asks, accounts, chosen: "claude", today: "d", now, tick: 0 }).0
+        face(&View { all, asks, accounts, chosen: "claude", today: "d", now, tick: 0, news: true, recent: true }).0
     }
     fn ask(tool: &str, input: Value) -> Ask {
         Ask { id: "a".into(), session: "waiting".into(), tool: tool.into(), input, at: 0 }
@@ -615,14 +826,14 @@ mod tests {
     #[test]
     fn the_bar_has_the_limits_until_there_is_news() {
         let (none, two) = (Asks::default(), [account("claude", 25.0, 66.4), account("claude-2", 1.0, 2.0)]);
-        assert_eq!(show(&[s("working", 990, 990)], &none, &two, 1000)["text"], "5ч 25% · нед 66%");
+        assert_eq!(show(&[s("working", 990, 990)], &none, &two, 1000)["text"], "5h 25% · 7d 66%");
         let mut done = s("idle", 995, 995);
         (done.began, done.ended) = (900, 995);
-        assert_eq!(show(&[done.clone()], &none, &two, 1000)["text"], "Готово: idle");
-        assert_eq!(show(&[done.clone()], &none, &two, 1000 + NEWS)["text"], "5ч 25% · нед 66%");
+        assert_eq!(show(&[done.clone()], &none, &two, 1000)["text"], "Done: idle");
+        assert_eq!(show(&[done.clone()], &none, &two, 1000 + NEWS)["text"], "5h 25% · 7d 66%");
         done.began = 994;
         assert_eq!(mood(&[done], &[], 1000), (Mood::Happy, None));
-        assert_eq!(show(&[s("waiting", 0, 0), s("working", 990, 990)], &none, &two, 1000)["text"], "Ждёт тебя: waiting");
+        assert_eq!(show(&[s("waiting", 0, 0), s("working", 990, 990)], &none, &two, 1000)["text"], "Waits for you: waiting");
         assert_eq!(short("абвгд", 4), "абв…");
     }
     #[test]
@@ -644,7 +855,7 @@ mod tests {
         (a.repo, b.repo, c.repo, a.context) = ("/r".into(), "/r".into(), "/q".into(), 80);
         assert_eq!(crowded(&[a.clone(), b.clone(), c], 1000), HashSet::from(["/r"]));
         let f = show(&[a, b.clone()], &Asks::default(), &[], 1000);
-        assert_eq!(f["panel"][1]["text"], "в этой папке не одна сессия · контекст заполнен на 80%, скоро сожмётся");
+        assert_eq!(f["panel"][1]["text"], "not the only session in this folder · context at 80%, will be summed up soon");
         assert!(show(&[b], &Asks::default(), &[], 1000)["panel"][1].get("text").is_none());
     }
     #[test]
@@ -672,5 +883,28 @@ mod tests {
         assert_eq!((all.next(&a).unwrap().0, &all.answers["a"]["первый?"]), (1, &json!("нет")));
         let many = ask("AskUserQuestion", json!({ "questions": [{ "question": "?", "options": [{ "label": "a" }], "multiSelect": true }] }));
         assert!(many.questions().is_none());
+    }
+    #[test]
+    fn what_was_sent_away_stays_away() {
+        let titles = |all: &[Session]| show(all, &Asks::default(), &[account("claude", 25.0, 66.4)], 1000)["panel"].to_string();
+        let (mut old, busy) = (s("closed", 900, 900), s("working", 990, 990));
+        assert!(titles(&[busy.clone(), old.clone()]).contains("gone:closed") && !titles(std::slice::from_ref(&busy)).contains("gone:"));
+        old.hidden = true;
+        assert!(!titles(&[busy, old]).contains("closed"));
+    }
+    #[test]
+    fn who_has_connected_nothing_is_told_how() {
+        let f = show(&[], &Asks::default(), &[], 1000);
+        assert_eq!((f["panel"][0]["buttons"][0]["id"].as_str(), f["head"]["settings"].as_str()), (Some("settings"), Some("settings")));
+        let place = Place { distro: "Debian".into(), ..Default::default() };
+        let p = Page {
+            places: vec![(place, (false, false))],
+            others: vec![Other::Asleep("Arch".into()), Other::Nothing("Windows".into())],
+            app: true,
+            wrong: Some((0, "no".into())),
+            ..Default::default()
+        };
+        let f = p.face(&Settings::default(), false, 0);
+        assert_eq!((&f["panel"][1]["switch"], &f["panel"][1]["text"], &f["panel"][2]["side"]["id"]), (&json!(false), &json!("no"), &json!("wake:Arch")));
     }
 }

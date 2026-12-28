@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
 <h1 align="center">Smooth</h1>
 <p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>
-<p align="center"><a href="https://github.com/fursonek/smooth/releases/latest">Download</a> · <a href="https://discord.gg/ypYdthMUR6">Discord</a> · <a href="CHANGELOG.md">What is new</a></p>
+<p align="center"><a href="https://github.com/fursonek/smooth">The original</a> · <a href="https://discord.gg/ypYdthMUR6">Discord</a> · <a href="CHANGELOG.md">What is new</a></p>
 
 ![Dark theme: quick settings, home panel and Start above the bar](docs/images/dark.jpg)
 
@@ -12,6 +12,36 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 > rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
 
 <p align="center"><a href="https://discord.gg/ypYdthMUR6"><img src="docs/images/discord.webp" width="100%" alt="Join us on Discord: get help, show your desktop, talk to the people who build it"></a></p>
+
+> **This is an unofficial fork** of [fursonek/smooth](https://github.com/fursonek/smooth) 0.6.0, under the same GPLv3. It adds Clawd, an island for
+> Claude Code, and pull requests that are still open there. Clawd is a fan thing and has nothing to do with Anthropic. Please report bugs of this
+> build here and not to the original.
+
+## What this fork adds
+
+**Clawd** sits on the bar and shows what Claude Code is doing: types, reads, looks something up, waits for you. Next to him are the limits, five hours
+first, then the week. A click opens the panel with your accounts and tasks: go to the tab of a task, open a closed one again, start a new one, or answer a
+permission or a question without going to the terminal.
+
+1. Switch Clawd on under *Settings → Bar → Plugins*.
+2. Click him, then the gear, and press *Connect* next to your Claude Code. Windows and WSL are both there, with every `.claude-…` folder.
+3. Restart the sessions that were open.
+
+Connecting adds hooks and a status line to the `settings.json` of that Claude Code. The first time a copy stays beside it as `settings.json.before-clawd`,
+and *Disconnect* takes out only what was added. If you have a status line of your own it stays, but then Clawd cannot see the limits. If you only use
+Claude Desktop, there is nothing to connect: Clawd shows the limits the app keeps on your computer, but not your chats. Nothing of this leaves your computer.
+
+There is also a switch for the VPN of Happ, in the same list.
+
+**Pull requests** in this build, thanks to their authors: a close button in Alt+Tab ([#574](https://github.com/fursonek/smooth/pull/574), andrushikk), music from the pill
+([#1230](https://github.com/fursonek/smooth/pull/1230), Canpake59), a bar that keeps still when the track changes ([#1325](https://github.com/fursonek/smooth/pull/1325), quazacotl), the keyboard layout
+([#1260](https://github.com/fursonek/smooth/pull/1260), GrizzlikovOleg), the hidden top bar ([#1376](https://github.com/fursonek/smooth/pull/1376), ellypaws), tray icons
+([#627](https://github.com/fursonek/smooth/pull/627), LegioXII, and [#1194](https://github.com/fursonek/smooth/pull/1194), MihCWats), secrets in the clipboard
+([#452](https://github.com/fursonek/smooth/pull/452), Sypho144iq), plugins ([#341](https://github.com/fursonek/smooth/pull/341), Alby7503), and mine:
+[#1393](https://github.com/fursonek/smooth/pull/1393) and [#1394](https://github.com/fursonek/smooth/pull/1394).
+
+To get it, open the last green run under [Actions](https://github.com/undergodst/smooth/actions/workflows/ci.yml?query=branch%3Aclawd) and take `smooth-x64` at the bottom; GitHub wants you to be signed in for that.
+Updates from inside look at this fork, not at the original.
 
 ## What it does
 
@@ -114,7 +144,7 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Download `smooth.exe` from the [latest release](https://github.com/fursonek/smooth/releases/latest). It is one file:
+Take `smooth.exe` of this fork as [described above](#what-this-fork-adds). It is one file:
 
 ```
 smooth.exe --try        beside the Windows taskbar, no keys taken
@@ -158,7 +188,7 @@ else talks to the network only once you switch it on:
 
 | | |
 |---|---|
-| New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
+| New versions | nothing about you or your computer, to [GitHub](https://github.com/undergodst/smooth/releases) |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
@@ -221,9 +251,12 @@ while ($true) {
 | `icon` | an emoji, or a glyph of Segoe Fluent Icons |
 | `sprite` | a picture instead of the icon, up to 24 × 14 squares: `{"rows": ["a.a", ".a."], "colors": {"a": "#d97757"}}` |
 | `text` | what the island says, up to 40 characters |
+| `meters` | up to two thin bars on the island instead of the text: `[{"text": "5h", "value": 0.4}]` |
+| `gone` of a row | it can be swiped away or closed, and this is sent then. A `caption` can have a `side` too |
 | `text`, `buttons` of a row | longer text in as many lines as it takes, and up to five buttons below it, like `button`; `on` makes one stand out |
-| `head` | on top of the panel: `{"title": "…", "sub": "…", "sprite": {…}}` |
+| `head` | on top of the panel: `{"title": "…", "sub": "…", "sprite": {…}, "settings": "id"}`; with `settings` there is a gear |
 | `tabs` | up to four to choose from: `[{"text": "main", "id": "t1", "on": true}]`; a click sends the `id` |
+| `card`, `switch`, `side`, `icon` of a row | a card like in the settings, with an icon on the left. `"switch": true` puts a switch on the right, and a click sends the `id` of the row; `"side": {"text": "Look", "id": "l"}` puts a small button there |
 | `button` | below the rows: `{"text": "Build again", "id": "b"}` |
 | `panel` | rows of the panel a click opens, up to 50: `[{"title": "main", "sub": "Failed", "url": "https://…"}]` |
 
