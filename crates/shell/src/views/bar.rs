@@ -10,6 +10,7 @@ use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
 use smooth_core::{rect, Rect};
+use smooth_platform::media::Cmd;
 
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
@@ -20,6 +21,9 @@ const START: &str = "start:";
 const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
 pub const SHOT_ROUND: f32 = 10.0;
+/// The room for the sound wave in the pill, and for the keys that come in its place.
+const WAVE: f32 = 56.0;
+const KEYS: f32 = 106.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 
 /// Lays things out from left to right. Without a painter it only measures.
@@ -268,7 +272,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
     match i {
-        Island::Pill => return pill(f, st),
+        Island::Pill => return pill(f, st, ctx),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
@@ -588,7 +592,7 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
-fn pill(f: &mut Flow, st: &State) {
+fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     match st.pill() {
         Pill::Idle => {
@@ -636,7 +640,11 @@ fn pill(f: &mut Flow, st: &State) {
             });
             f.gap(10.0);
             let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
-            let shown = w.clamp(60.0, 210.0);
+            // Pointing at it brings the keys where the wave is. A long title makes room for them, so that the bar stays
+            // as it is. A short one stays whole, and the pill grows a little.
+            let keys = st.over_pill == Some(ctx.monitor);
+            let shown = w.clamp(110.0, 210.0);
+            let shown = if keys { (shown - (KEYS - WAVE)).max(w.min(130.0)) } else { shown };
             f.add(shown, |ui, r| {
                 let full = ui.p.measure(&t.title, 13.0, 600);
                 let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
@@ -650,9 +658,11 @@ fn pill(f: &mut Flow, st: &State) {
                     ui.text(&t.artist, a, 11.5, 400, c.dim);
                 }
             });
-            f.gap(14.0);
-            f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
-            f.gap(16.0);
+            if keys {
+                f.add(KEYS, |ui, r| music_keys(ui, r, t));
+            } else {
+                f.add(WAVE, |ui, r| ui.out.wave = Some((rect(r.x + 14.0, r.cy() - 10.0, 26.0, 20.0), music_color(st))));
+            }
         }
         Pill::Timer => {
             let Some(t) = &st.timer else { return };
@@ -765,6 +775,20 @@ fn pill(f: &mut Flow, st: &State) {
             f.text(&if min > 0 { tr("in {}").replace("{}", &format!("{min} {}", tr("min"))) } else { tr("now").to_string() }, 12.5, 400, c.dim);
             f.gap(18.0);
         }
+    }
+}
+
+/// Previous, play and next, in the see-through ink of the other marks, so that they take the colour of the glass. A
+/// station has no way back, and its player says so.
+fn music_keys(ui: &mut Ui, r: Rect, t: &smooth_platform::media::Track) {
+    let [prev, play, next] = [8.0, 38.0, 68.0].map(|x| rect(r.x + x, r.cy() - 15.0, 30.0, 30.0));
+    if t.can_prev {
+        ui.icon_button(prev, g::PREV, tr("Previous"), Act::Media(Cmd::Prev));
+    }
+    let (glyph, label) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
+    ui.icon_button(play, glyph, label, Act::Media(Cmd::Toggle));
+    if t.can_next {
+        ui.icon_button(next, g::NEXT, tr("Next"), Act::Media(Cmd::Next));
     }
 }
 

@@ -145,6 +145,7 @@ impl App {
                     // Do not wait for the player to answer.
                     if let Some(t) = &mut self.st.track {
                         (t.position, t.at, t.playing) = (t.now(), Instant::now(), !t.playing);
+                        self.st.hold_music = self.st.over_pill.is_some();
                         self.dirty |= topic::MEDIA;
                     }
                 }

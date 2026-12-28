@@ -400,6 +400,10 @@ pub struct State {
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
+    /// The screen whose pill is pointed at.
+    pub over_pill: Option<isize>,
+    /// Paused from the pill: the music stays there until the pointer leaves, or it could not go on from there.
+    pub hold_music: bool,
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
@@ -488,6 +492,8 @@ impl State {
             code: None,
             shot: None,
             volume_until: None,
+            over_pill: None,
+            hold_music: false,
             tray: vec![],
             weather: None,
             towns: vec![],
@@ -612,7 +618,7 @@ impl State {
             Pill::Code
         } else if self.timer.is_some() {
             Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
+        } else if self.track.as_ref().is_some_and(|t| t.playing || self.hold_music) {
             Pill::Media
         } else if let Some((start, title)) = self.next_event() {
             Pill::Next(start, title.into())
@@ -703,6 +709,35 @@ mod tests {
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
         }
         assert!(st.agenda(d.add(2)).is_empty());
+    }
+    #[test]
+    fn music_paused_from_the_pill_stays_there() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.track = Some(song(false));
+        st.timer = None;
+        st.events = vec![Event { title: "Dentist".into(), place: String::new(), start: st.now + 600, end: st.now + 1200, all_day: false }];
+        assert!(matches!(st.pill(), Pill::Next(..)));
+        st.hold_music = true;
+        assert_eq!(st.pill(), Pill::Media);
+        st.track = None;
+        assert!(matches!(st.pill(), Pill::Next(..)));
+    }
+    fn song(playing: bool) -> os::media::Track {
+        let title = "Song".to_string();
+        os::media::Track {
+            app: String::new(),
+            title,
+            artist: String::new(),
+            cover: None,
+            playing,
+            position: 0.0,
+            duration: 0.0,
+            at: Instant::now(),
+            can_next: true,
+            can_prev: false,
+            can_seek: false,
+            sources: 1,
+        }
     }
     #[test]
     fn the_pill_shows_events_of_your_own() {
