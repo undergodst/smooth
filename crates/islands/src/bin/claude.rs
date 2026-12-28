@@ -63,11 +63,49 @@ fn sessions(dir: &Path, now: i64) -> Vec<Session> {
     v
 }
 
+/// How much of a limit is used, in per cent, and when it starts over.
+#[derive(Clone, Debug, PartialEq)]
+struct Limit {
+    name: &'static str,
+    used: f64,
+    resets_at: i64,
+}
+/// What Smooth wrote down about the limits of one account.
+fn limits(json: &str, now: i64) -> Vec<Limit> {
+    let v: Value = serde_json::from_str(json).unwrap_or_default();
+    [("five_hour", "5 часов"), ("seven_day", "неделя")]
+        .into_iter()
+        .filter_map(|(key, name)| {
+            let w = v.get("rate_limits")?.get(key)?;
+            let resets_at = w.get("resets_at")?.as_f64()? as i64;
+            let used = w.get("used_percentage")?.as_f64()?;
+            Some(Limit { name, used: if resets_at <= now { 0.0 } else { used }, resets_at })
+        })
+        .collect()
+}
+/// By account, in the order of their names: `claude.json`, `claude-2.json`.
+fn accounts(dir: &Path, now: i64) -> Vec<(String, Vec<Limit>)> {
+    let mut v: Vec<_> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|f| {
+            let file = f.file_name().into_string().ok()?;
+            let name = file.strip_prefix("claude")?.strip_suffix(".json")?;
+            let name = if name.is_empty() { "Claude".into() } else { format!("Claude {}", name.strip_prefix('-')?) };
+            Some((name, limits(&std::fs::read_to_string(f.path()).ok()?, now))).filter(|a| !a.1.is_empty())
+        })
+        .collect();
+    v.sort_by(|a, b| a.0.cmp(&b.0));
+    v
+}
+
 fn span(secs: i64) -> String {
     match secs.max(0) / 60 {
         0 => "меньше минуты".into(),
         m @ 1..60 => format!("{m} мин"),
-        m => format!("{} ч {} мин", m / 60, m % 60),
+        m @ 60..1440 => format!("{} ч {} мин", m / 60, m % 60),
+        m => format!("{} д {} ч", m / 1440, m % 1440 / 60),
     }
 }
 
@@ -93,15 +131,21 @@ fn clawd(state: Option<State>, tick: u64) -> Value {
     sprite(&rows, &[("o", if state == Some(State::Waiting) { "#f0a040" } else { "#d97757" }), ("k", "#1d1512")])
 }
 
-fn face(all: &[Session], now: i64, tick: u64) -> Value {
+fn face(all: &[Session], accounts: &[(String, Vec<Limit>)], now: i64, tick: u64) -> Value {
     let count = |s: State| all.iter().filter(|x| x.state(now) == s).count();
     let (waiting, working) = (count(State::Waiting), count(State::Working));
-    let text = match (waiting, working) {
-        (0, 0) => String::new(),
-        (0, n) => format!("работает {n}"),
-        (n, 0) => format!("ждёт {n}"),
-        (n, m) => format!("ждёт {n} · работает {m}"),
-    };
+    let mut text = vec![];
+    if waiting > 0 {
+        text.push(format!("ждёт {waiting}"));
+    }
+    if working > 0 {
+        text.push(format!("работает {working}"));
+    }
+    // The limit of each account that is closest to its end.
+    let fullest = |l: &[Limit]| format!("{:.0}%", l.iter().map(|l| l.used).fold(0.0, f64::max));
+    if !accounts.is_empty() {
+        text.push(accounts.iter().map(|a| fullest(&a.1)).collect::<Vec<_>>().join(" / "));
+    }
     let mut rows: Vec<Value> = all
         .iter()
         .map(|s| {
@@ -118,7 +162,13 @@ fn face(all: &[Session], now: i64, tick: u64) -> Value {
     if rows.is_empty() {
         rows.push(json!({ "title": "Clawd спит", "sub": "нет открытых сессий" }));
     }
-    json!({ "sprite": clawd(all.first().map(|s| s.state(now)), tick), "text": text, "panel": rows })
+    for (name, limits) in accounts {
+        for l in limits {
+            let sub = if l.resets_at > now { format!("сброс через {}", span(l.resets_at - now)) } else { "уже сброшен".into() };
+            rows.push(json!({ "title": format!("{name} · {} · {:.0}%", l.name, l.used), "sub": sub, "chart": [l.used / 100.0] }));
+        }
+    }
+    json!({ "sprite": clawd(all.first().map(|s| s.state(now)), tick), "text": text.join(" · "), "panel": rows })
 }
 
 fn main() {
@@ -130,10 +180,16 @@ fn main() {
     let dir = Path::new("sessions");
     let _ = std::fs::create_dir_all(dir);
     let mut voice = Voice::default();
-    for tick in 0.. {
+    // We run in `plugins/claude`, and the limits are in the folder of Smooth itself.
+    let smooth = Path::new("../..");
+    let mut known = vec![];
+    for tick in 0u64.. {
         let now = now();
         let all = sessions(dir, now);
-        voice.say(&face(&all, now, tick));
+        if tick.is_multiple_of(10) {
+            known = accounts(smooth, now);
+        }
+        voice.say(&face(&all, &known, now, tick));
         std::thread::sleep(Duration::from_millis(500));
     }
 }
@@ -146,7 +202,7 @@ mod tests {
     }
     #[test]
     fn who_waits_comes_first() {
-        let f = face(&[s("waiting", 0, 0), s("working", 990, 990)], 1000, 0);
+        let f = face(&[s("waiting", 0, 0), s("working", 990, 990)], &[], 1000, 0);
         assert_eq!(f["text"], "ждёт 1 · работает 1");
         assert_eq!(f["panel"][0]["sub"], "ждёт ответа, 16 мин");
     }
@@ -155,7 +211,17 @@ mod tests {
         assert_eq!(s("working", 0, 0).state(SILENT - 1), State::Working);
         assert_eq!(s("working", 0, 0).state(SILENT), State::Idle);
         assert_eq!(s("waiting", 0, 0).state(SILENT * 2), State::Waiting);
-        assert_eq!(face(&[], 0, 0)["text"], "");
+        assert_eq!(face(&[], &[], 0, 0)["text"], "");
+    }
+    #[test]
+    fn limits_stand_next_to_it() {
+        let json = r#"{"rate_limits":{"five_hour":{"used_percentage":13,"resets_at":900},"seven_day":{"used_percentage":66.4,"resets_at":200000}},"sessions":{}}"#;
+        let l = limits(json, 1000);
+        assert_eq!(l.iter().map(|l| l.used).collect::<Vec<_>>(), [0.0, 66.4], "the first one has started over");
+        assert_eq!((limits("nope", 0), limits("{}", 0)), (vec![], vec![]));
+        let f = face(&[s("working", 990, 990)], &[("Claude".into(), l.clone()), ("Claude 2".into(), l)], 1000, 0);
+        assert_eq!(f["text"], "работает 1 · 66% / 66%");
+        assert_eq!((f["panel"].as_array().unwrap().len(), f["panel"][2]["sub"].as_str()), (5, Some("сброс через 2 д 7 ч")));
     }
     #[test]
     fn every_picture_has_the_same_size() {
