@@ -639,12 +639,10 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
                 }
             });
             f.gap(10.0);
-            let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
-            // Pointing at it brings the keys where the wave is. A long title makes room for them, so that the bar stays
-            // as it is. A short one stays whole, and the pill grows a little.
-            let keys = st.over_pill == Some(ctx.monitor);
-            let shown = w.clamp(110.0, 210.0);
-            let shown = if keys { (shown - (KEYS - WAVE)).max(w.min(130.0)) } else { shown };
+            // Neighbouring islands keep their place when the title or artist changes, and also when the pointer brings the keys
+            // where the wave is: the title makes room for them.
+            let shown = (ctx.w * 0.10).round().clamp(90.0, 190.0);
+            let shown = if st.over_pill == Some(ctx.monitor) { (shown - (KEYS - WAVE)).max(60.0) } else { shown };
             f.add(shown, |ui, r| {
                 let full = ui.p.measure(&t.title, 13.0, 600);
                 let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
