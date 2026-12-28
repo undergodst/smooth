@@ -153,7 +153,7 @@ impl StashItem {
 /// Keeps detection strictly structural so ordinary URLs, commit hashes, UUIDs, and prose stay untouched.
 pub fn looks_secret(text: &str) -> bool {
     let t = text.trim();
-    if t.len() < 16 || t.len() > 16_384 {
+    if t.len() < 16 {
         return false;
     }
     if t.contains("-----BEGIN ") && t.contains("PRIVATE KEY-----") {
@@ -165,21 +165,25 @@ pub fn looks_secret(text: &str) -> bool {
     if is_secret_token(t) {
         return true;
     }
-    // Single-line `API_KEY=...`, `export SECRET=...`, `password: ...` assignments.
-    if !t.contains('\n') && !t.contains('\r') {
-        let line = t.strip_prefix("export ").unwrap_or(t).trim();
-        if let Some((k, v)) = line.split_once('=').or_else(|| line.split_once(':')) {
-            let key = k.trim().to_ascii_uppercase();
-            let val = v.trim().trim_matches(['"', '\'', '`']);
-            let key_ok = !key.is_empty()
-                && key.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
-                && ["SECRET", "API_KEY", "APIKEY", "ACCESS_TOKEN", "AUTH_TOKEN", "PRIVATE_KEY", "PASSWORD", "PASSWD", "CLIENT_SECRET", "REFRESH_TOKEN"].iter().any(|p| key.contains(p));
-            if key_ok && val.len() >= 8 && !val.contains(char::is_whitespace) && !is_placeholder(val) {
-                return true;
-            }
-        }
-    }
-    false
+    // `API_KEY=...`, `export SECRET=...`, `password: ...`, alone or among other lines, as in an `.env` or a kubeconfig.
+    t.lines().any(assigns_secret)
+}
+
+fn assigns_secret(line: &str) -> bool {
+    let line = line.trim().trim_start_matches("- ");
+    let line = line.strip_prefix("export ").unwrap_or(line);
+    let Some((k, v)) = line.split_once('=').or_else(|| line.split_once(':')) else { return false };
+    let quotes = ['"', '\'', '`'];
+    let key = k.trim().trim_matches(quotes).to_ascii_uppercase();
+    let val = v.trim().trim_end_matches(',').trim_matches(quotes);
+    const PARTS: [&str; 11] =
+        ["SECRET", "API_KEY", "APIKEY", "ACCESS_TOKEN", "AUTH_TOKEN", "PRIVATE_KEY", "PASSWORD", "PASSWD", "CLIENT_SECRET", "REFRESH_TOKEN", "CLIENT-KEY-DATA"];
+    !key.is_empty()
+        && key.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+        && (key == "TOKEN" || PARTS.iter().any(|p| key.contains(p)))
+        && val.len() >= 8
+        && !val.contains(char::is_whitespace)
+        && !is_placeholder(val)
 }
 
 fn strip_bearer(s: &str) -> Option<&str> {
@@ -221,6 +225,9 @@ fn is_secret_token(s: &str) -> bool {
         return true;
     }
     if (s.starts_with("hf_") || s.starts_with("npm_")) && s.len() >= 30 {
+        return true;
+    }
+    if ["glpat-", "gldt-", "glrt-", "glcbt-", "glptt-", "glft-", "glsoat-"].iter().any(|p| s.starts_with(p)) && s.len() >= 20 {
         return true;
     }
     if s.starts_with("pypi-") && s.len() >= 40 {
@@ -508,6 +515,11 @@ mod tests {
             "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
             "Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456",
             "OPENAI_API_KEY=my_super_real_key_1234",
+            "glpat-1234567890abcdefghij",
+            "users:\n- name: admin\n  user:\n    client-key-data: LS0tLS1CRUdJTiBSU0E=",
+            "users:\n- name: bot\n  user:\n    token: abcdefgh12345678",
+            "DB_HOST=db\nDB_PASSWORD=hunter2hunter2\nDB_PORT=5432",
+            "{\n  \"password\": \"hunter2hunter2\",\n}",
             "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----",
         ] {
             assert!(looks_secret(secret), "expected secret: {secret}");
@@ -520,6 +532,8 @@ mod tests {
             "OPENAI_API_KEY=<your-key>",
             "OPENAI_API_KEY=your_api_key",
             "let token = get_token();",
+            "kubectl get pods -n prod\nNAME READY STATUS\nweb-1 1/1 Running",
+            "env:\n  DB_PASSWORD: ${DB_PASSWORD}\n  DB_HOST: db",
         ] {
             assert!(!looks_secret(plain), "expected plain text: {plain}");
         }
