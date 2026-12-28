@@ -149,6 +149,9 @@ A picture counts as a screenshot if it comes from a program that takes them, or 
 the pointer to its place in the pill. While the editor of the Snipping Tool is in front, each stroke copies the picture again;
 only the last version is worth keeping, so it replaces the one before.
 
+With the list switched off, only screenshots are read, and they are *brief*: deleted after ten minutes and at the next start, unless pinned. Not right
+after they leave the pill, because the program one was dragged into may still be reading the file.
+
 Windows runs a drag in a loop of its own until the button is let go. That loop has a thread for itself (`shell/take.rs`), which borrows the state of the
 mouse from ours, or the bar would stand still for as long. Only copying is offered, so no program can take the file out of the list.
 The picture on the pointer is ours: Windows draws one only over programs that ask for it, and none on the way there. It leans back from the way it

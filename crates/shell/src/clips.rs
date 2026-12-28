@@ -55,6 +55,8 @@ pub struct Flight {
 /// How long a screenshot stays after somebody looked at it, and after a drag that came to nothing.
 const LINGER: Duration = Duration::from_millis(2500);
 const AGAIN: Duration = Duration::from_secs(5);
+/// How many seconds a screenshot stays on the disk if nothing copied is remembered. A program it was dragged into may still be reading it.
+pub const BRIEF: i64 = 600;
 /// The Snipping Tool tells about its screenshot too.
 const SNIPPING: &str = "Microsoft.ScreenSketch_";
 /// How many large pictures stay in memory while the list is open.
@@ -69,7 +71,8 @@ impl App {
                 return;
             }
         }
-        if !self.st.cfg.feeds.clipboard {
+        let shot = c.picture.is_some_and(|p| p.shot);
+        if !self.st.cfg.feeds.clipboard && !(shot && self.st.cfg.alerts.shots) {
             return;
         }
         if self.st.cfg.feeds.skip_secrets {
@@ -79,7 +82,6 @@ impl App {
                 }
             }
         }
-        let shot = c.picture.is_some_and(|p| p.shot);
         // Its editor copies after every stroke. Only the last version is worth keeping.
         let front = wins::foreground();
         let editing = shot && self.st.wins.iter().any(|w| w.hwnd == front && is_shot(&w.exe, None));
@@ -101,8 +103,16 @@ impl App {
         self.keep_as(k, None);
     }
     fn keep_as(&mut self, k: StashKind, p: Option<Picture>) {
-        let gone = self.st.stash.push(k, util::now(), p);
+        let (stash, now) = (&mut self.st.stash, util::now());
+        let gone = if self.st.cfg.feeds.clipboard { stash.push(k, now, p) } else { stash.push_brief(k, now, p) };
         self.forget_pictures(gone);
+    }
+    /// Screenshots that were only on offer go once they are this many seconds old.
+    pub fn sweep_clips(&mut self, age: i64) {
+        let gone = self.st.stash.sweep(util::now() - age);
+        if !gone.is_empty() {
+            self.forget_pictures(gone);
+        }
     }
     /// The list has changed, and these pictures are no longer in it.
     pub fn forget_pictures(&mut self, gone: Vec<String>) {

@@ -55,6 +55,9 @@ pub struct StashItem {
     pub kind: StashKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture: Option<Picture>,
+    /// Only here for as long as it is on offer, because nothing copied is to be remembered.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub brief: bool,
 }
 
 /// A part of the list.
@@ -302,16 +305,30 @@ impl Stash {
             Some(i) => self.items.remove(i),
             None => {
                 self.next += 1;
-                StashItem { id: self.next, at, pinned: false, kind, picture: None }
+                StashItem { id: self.next, at, pinned: false, kind, picture: None, brief: false }
             }
         };
         new.at = at;
+        new.brief = false;
         if let Some(p) = picture {
             new.picture = Some(Picture { shot: p.shot || new.shot(), ..p });
         }
         let image = new.is_image();
         self.items.insert(0, new);
         self.trim(image)
+    }
+    /// Take something in that is not to stay. What was in the list before stays there.
+    pub fn push_brief(&mut self, kind: StashKind, at: i64, picture: Option<Picture>) -> Vec<String> {
+        let brief = self.items.iter().find(|x| x.kind == kind).is_none_or(|x| x.brief);
+        let gone = self.push(kind, at, picture);
+        self.items[0].brief = brief;
+        gone
+    }
+    /// Let go of what was not to stay and came before that moment. Pinned things survive.
+    pub fn sweep(&mut self, before: i64) -> Vec<String> {
+        let (gone, keep) = std::mem::take(&mut self.items).into_iter().partition(|i| i.brief && !i.pinned && i.at < before);
+        self.items = keep;
+        images(&gone)
     }
     /// Let go of the oldest ones of a kind while there are too many. The newest always stays.
     fn trim(&mut self, image: bool) -> Vec<String> {
@@ -389,6 +406,26 @@ mod tests {
         assert!(!offers.recent(at(6910)));
     }
 
+    #[test]
+    fn a_brief_guest_leaves_and_nothing_else_does() {
+        let image = |n: &str| StashKind::Image(n.into());
+        let mut s = Stash::default();
+        s.push(image("old"), 1, None);
+        for n in ["a", "b", "old", "late"] {
+            s.push_brief(image(n), if n == "late" { 100 } else { 10 }, None);
+        }
+        let b = s.items.iter_mut().find(|i| i.kind == image("b")).unwrap();
+        b.pinned = true;
+        // It is still known after a restart who was not to stay.
+        let mut s: Stash = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(s.sweep(50), ["a"]);
+        assert_eq!(s.items.iter().map(|i| i.kind.clone()).collect::<Vec<_>>(), [image("late"), image("old"), image("b")]);
+        // Copied again while things are remembered.
+        s.push(image("late"), 101, None);
+        assert!(s.sweep(i64::MAX).is_empty());
+        assert!(!serde_json::to_string(&s.items[0]).unwrap().contains("brief"));
+    }
+
     fn text(t: &str) -> StashKind {
         StashKind::Text(t.into())
     }
@@ -463,7 +500,7 @@ mod tests {
     }
     #[test]
     fn knows_what_it_is() {
-        let of = |k| StashItem { id: 1, at: 0, pinned: false, kind: k, picture: None };
+        let of = |k| StashItem { id: 1, at: 0, pinned: false, kind: k, picture: None, brief: false };
         assert_eq!(of(text(" https://a.example/x \n")).link(), Some("https://a.example/x"));
         assert_eq!(of(text("see https://a.example/x")).link(), None);
         assert!(of(text("#7aa2f7")).color().is_some() && of(text("#7aa2f")).color().is_none() && of(text("#general")).color().is_none());
