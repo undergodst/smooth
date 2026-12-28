@@ -129,7 +129,7 @@ pub struct Services {
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
     pub stats: Sender<StatsAsk>,
-    pub clips: Sender<()>,
+    pub clips: Sender<bool>,
     pub loader: Loader,
 }
 impl Services {
@@ -333,6 +333,7 @@ impl App {
             quit: false,
         };
         a.tidy();
+        a.sweep_clips(0);
         if a.st.stash.forget_codes() {
             a.unsaved.stash = true;
             a.after(Tick::Save, 1000);
@@ -550,6 +551,7 @@ impl App {
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
+                self.sweep_clips(crate::clips::BRIEF);
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
             Tick::Second => {
@@ -751,8 +753,8 @@ impl App {
             }
             Ev::Shell(code, h) => self.shell(code, h),
             Ev::Clipboard => {
-                if self.st.cfg.feeds.clipboard {
-                    let _ = self.to.clips.send(());
+                if self.st.cfg.feeds.clipboard || self.st.cfg.alerts.shots {
+                    let _ = self.to.clips.send(self.st.cfg.feeds.clipboard);
                 }
             }
             Ev::Settings(what) => {
@@ -2140,7 +2142,7 @@ impl App {
             self.take_over();
             self.look_around();
         }
-        if !now.alerts.shots || !now.feeds.clipboard {
+        if !now.alerts.shots {
             self.drop_shot();
         }
         if was.weather.town != now.weather.town {
