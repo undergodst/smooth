@@ -346,6 +346,7 @@ impl App {
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
+        os::layouts::watch(a.link.post(Msg::Layout));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         a.refresh_apps();
         a.wallpaper();
@@ -980,6 +981,10 @@ impl App {
             Msg::InUse(v) => {
                 st.in_use = v;
                 self.dirty |= topic::PRIVACY;
+            }
+            Msg::Layout(v) => {
+                st.layout = v;
+                self.dirty |= topic::LAYOUT;
             }
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),

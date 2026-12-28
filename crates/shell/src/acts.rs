@@ -61,6 +61,7 @@ impl App {
                 }
             }
             Act::Close => self.close(true),
+            Act::NextLayout => smooth_platform::layouts::next(),
 
             Act::App(id) => self.app(&id, at.monitor),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
