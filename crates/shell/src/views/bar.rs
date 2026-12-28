@@ -641,8 +641,9 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
             f.gap(10.0);
             // Neighbouring islands keep their place when the title or artist changes, and also when the pointer brings the keys
             // where the wave is: the title makes room for them.
+            let keys = st.over_pill == Some(ctx.monitor);
             let shown = (ctx.w * 0.10).round().clamp(90.0, 190.0);
-            let shown = if st.over_pill == Some(ctx.monitor) { (shown - (KEYS - WAVE)).max(60.0) } else { shown };
+            let shown = if keys { (shown - (KEYS - WAVE)).max(60.0) } else { shown };
             f.add(shown, |ui, r| {
                 let full = ui.p.measure(&t.title, 13.0, 600);
                 let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
