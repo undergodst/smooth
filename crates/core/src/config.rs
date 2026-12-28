@@ -97,6 +97,7 @@ pub enum Island {
     Apps,
     Memory,
     Cpu,
+    Gpu,
     Disk,
     Network,
     Ai,
@@ -106,23 +107,23 @@ pub enum Island {
     Tray,
     ShowDesktop,
 }
-
 impl Island {
-    pub const ALL: &'static [Island] = &[
-        Island::Status,
-        Island::Pill,
-        Island::Apps,
-        Island::Memory,
-        Island::Cpu,
-        Island::Disk,
-        Island::Network,
-        Island::Ai,
-        Island::Github,
-        Island::ScreenTime,
-        Island::Wallpaper,
-        Island::Tray,
-        Island::ShowDesktop,
-    ];
+pub const ALL: &'static [Island] = &[
+    Island::Status,
+    Island::Pill,
+    Island::Apps,
+    Island::Memory,
+    Island::Cpu,
+    Island::Gpu,
+    Island::Disk,
+    Island::Network,
+    Island::Ai,
+    Island::Github,
+    Island::ScreenTime,
+    Island::Wallpaper,
+    Island::Tray,
+    Island::ShowDesktop,
+];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)

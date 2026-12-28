@@ -36,6 +36,7 @@ pub enum Msg {
     Tray(os::tray::Event),
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
+    Gpu(os::gpu::Gpu),
     Copied(Copied),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
@@ -232,6 +233,25 @@ pub fn stats(link: &Link) -> Sender<StatsAsk> {
         }
     });
     tx
+}
+
+/// Monitors NVIDIA GPU telemetry every two seconds.
+pub fn gpu(link: &Link) {
+    let link = link.clone();
+
+    thread("gpu", move || {
+        let Some(monitor) = os::gpu::GpuMonitor::new() else {
+            return;
+        };
+
+        loop {
+            if let Some(sample) = monitor.sample() {
+                link.send(Msg::Gpu(sample));
+            }
+
+            std::thread::sleep(Duration::from_secs(2));
+        }
+    });
 }
 
 static APPS: AtomicU64 = AtomicU64::new(0);

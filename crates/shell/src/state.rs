@@ -387,6 +387,7 @@ pub struct State {
     pub layout: Option<os::layouts::Layout>,
 
     pub stats: os::stats::Stats,
+    pub gpu: Option<os::gpu::Gpu>,
     pub cpu: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
@@ -477,6 +478,7 @@ impl State {
             in_use: Default::default(),
             layout: None,
             stats: Default::default(),
+            gpu: None,
             cpu: Default::default(),
             traffic: Default::default(),
             top: vec![],

@@ -28,6 +28,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         }
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
+            Island::Gpu => (340.0, 330.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
@@ -89,7 +90,33 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.p.chart(r, &h, 2.0, load_color(&c, st.stats.cpu), true);
             top(ui, a, false);
         }
-        Island::Network => {
+        Island::Gpu => {
+            title(ui, &mut a, "GPU", "");
+
+            if let Some(gpu) = &st.gpu {
+                let rows = [
+                    ("Utilisation", gpu.utilization.map(|v| format!("{v}%")).unwrap_or_else(|| "—".into())),
+                    ("Température", gpu.temperature.map(|v| format!("{v} °C")).unwrap_or_else(|| "—".into())),
+                    ("Mémoire", match (gpu.memory_used, gpu.memory_total) {
+                        (Some(used), Some(total)) => format!("{} / {}", bytes(used), bytes(total)),
+                        _ => "—".into(),
+                    }),
+                    ("Puissance", gpu.power_watts.map(|v| format!("{v:.0} W")).unwrap_or_else(|| "—".into())),
+                    ("Fréquence GPU", gpu.core_clock_mhz.map(|v| format!("{v} MHz")).unwrap_or_else(|| "—".into())),
+                    ("Fréquence mémoire", gpu.memory_clock_mhz.map(|v| format!("{v} MHz")).unwrap_or_else(|| "—".into())),
+                    ("Ventilateur", gpu.fan_percent.map(|v| format!("{v}%")).unwrap_or_else(|| "—".into())),
+                ];
+
+                for (label, value) in rows {
+                    let mut r = a.cut_top(32.0);
+                    ui.text(label, r.cut_left(145.0), 13.0, 400, c.dim);
+                    ui.right(&value, r, 13.0, 600, c.text);
+                }
+            } else {
+                ui.text("Waiting for GPU data...", a.cut_top(30.0), 13.0, 400, c.dim);
+            }
+        }        
+		Island::Network => {
             title(ui, &mut a, tr("Network"), if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name });
             let r = a.cut_top(138.0);
             a.cut_top(12.0);

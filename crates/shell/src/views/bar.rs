@@ -91,6 +91,9 @@ fn detail(st: &State, i: Island) -> String {
     match i {
         Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(s.mem_used as f32 / s.mem_total as f32), bytes(s.mem_used)),
         Island::Cpu => percent(s.cpu),
+        Island::Gpu => st.gpu.as_ref()
+            .and_then(|gpu| gpu.utilization)
+            .map_or(String::new(), |v| format!("{v}%")),
         Island::Disk => s.disks.first().map_or(String::new(), |d| match st.cfg.bar.disk {
             DiskShows::Free => format!("{}: {}", d.letter, tr("{} free").replace("{}", &bytes(d.free))),
             DiskShows::Activity => format!("{}: {}", d.letter, tr("{} active").replace("{}", &percent(d.busy))),
@@ -133,6 +136,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         }),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
+        Island::Gpu => w("GPU"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
@@ -349,7 +353,36 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
             });
         }
-        Island::Disk => {
+         Island::Gpu => {
+            if let Some(gpu) = &st.gpu {
+                let v = gpu.utilization.unwrap_or(0) as f32 / 100.0;
+
+                f.icon(g::CPU, 15.0, c.dim);
+                f.gap(7.0);
+                f.sized(
+                    &format!("{}%", gpu.utilization.unwrap_or(0)),
+                    "100%",
+                    13.0,
+                    600,
+                    c.text,
+                );
+                f.gap(8.0);
+
+                f.add(52.0, |ui, r| {
+                    let h = [v; 30];
+                    ui.p.chart(
+                        rect(r.x, 11.0, r.w, r.h - 22.0),
+                        &h,
+                        1.6,
+                        load_color(&c, v),
+                        true,
+                    );
+                });
+            } else {
+                f.text("GPU", 13.0, 600, c.dim);
+            }
+        }       
+		Island::Disk => {
             let d = st.stats.disks.first().cloned().unwrap_or_default();
             match st.cfg.bar.disk {
                 DiskShows::Free => {
